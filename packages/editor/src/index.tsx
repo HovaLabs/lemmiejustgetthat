@@ -1,0 +1,456 @@
+import {useCallback, useEffect, useRef, useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {Theme} from '@astryxdesign/core/theme'
+import {neutralTheme} from '@astryxdesign/theme-neutral/built'
+import {Button} from '@astryxdesign/core/Button'
+import {ContextMenu} from '@astryxdesign/core/ContextMenu'
+import {IconButton} from '@astryxdesign/core/IconButton'
+import {HStack, VStack} from '@astryxdesign/core/Layout'
+import {
+  ArrowUpRight, BringToFront, CheckCheck, Eye, History as HistoryIcon, ImagePlus, SendToBack, Type,
+  LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
+  Smartphone, Sparkles, Tablet, Undo2, X, type LucideIcon,
+} from 'lucide-react'
+import type {Change, Edit, FromBridge, InsertContent, Scope, Target, ToBridge} from '../../protocol'
+import {breakpoint} from '../../resize'
+import type {Session, Status, Update} from '../../session'
+import brandIcon from '../../../brand/lemmie.svg'
+import brandLogo from '../../../brand/lemmie-just-get-that.svg'
+import {Field, History, Inspector, Note} from './Inspector'
+import {imageTypes, readImage} from './images'
+import {request, useSession} from './session'
+
+const devices = {
+  desktop: {icon:Monitor, label:'Desktop', width:1440},
+  tablet: {icon:Tablet, label:'Tablet', width:768},
+  mobile: {icon:Smartphone, label:'Mobile', width:390},
+}
+const minWidth = 240
+const maxWidth = 3840
+const browserWidth = () => Math.max(minWidth, Math.min(maxWidth, window.innerWidth))
+const sitePath = (url: string) => {
+  const {pathname, search, hash} = new URL(url)
+  return pathname + search + hash
+}
+
+function Tool({label, icon: Icon, click, selected, disabled, showLabel}: {
+  label: string, icon: LucideIcon, click: () => void, selected?: boolean, disabled?: boolean, showLabel?: boolean
+}) {
+  return <button className="tool" aria-label={label} title={label} aria-pressed={selected} onClick={click} disabled={disabled}>
+    <Icon size={17} aria-hidden="true"/>{showLabel && <b>{label}</b>}
+  </button>
+}
+
+const progress: Partial<Record<Status, string>> = {
+  sending: 'Sending…',
+  queued: 'Sent to AI',
+  applying: 'Applying…',
+  verifying: 'Checking…',
+}
+
+function Handoff({state, reopen}: {state: Update, reopen: () => void}) {
+  if (state.status !== 'pending' && state.status !== 'failed') return null
+  if (state.status === 'pending' && state.direct && !state.message) return null
+  const message = state.message || (state.status === 'failed' ? 'Your agent needs your attention.' :
+    'No agent connected. Open Visual Edit from your coding agent to receive these saved changes.')
+  return <section className="handoff" role="status">
+    <p>{message}</p>
+    <Button label="Return to editing" variant="ghost" size="sm" onClick={reopen}/>
+  </section>
+}
+
+function Editor({session}: {session: Session}) {
+  const [notice, setNotice] = useState('')
+  const notify = useCallback((message: string) => setNotice(message), [])
+  const {state, draft, locked, busy, saving, unsaved, online, version, update, submit, latest} = useSession(session, notify)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const stage = useRef<HTMLElement>(null)
+  const [area, setArea] = useState({width: window.innerWidth, height: window.innerHeight})
+  const [width, setWidth] = useState(browserWidth)
+  const [full, setFull] = useState(false)
+  const [edit, setEdit] = useState(true)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [free, setFree] = useState(false)
+  const [placing, setPlacing] = useState<InsertContent['kind'] | null>(null)
+  const fileRequest = useRef(0)
+  const newlyPlaced = useRef('')
+  const [panel, setPanel] = useState<'history' | 'inspector' | null>(null)
+  const [target, setTarget] = useState<Target | null>(null)
+  const [scope, setScope] = useState<Scope>('instance')
+  const [deviceOnly, setDeviceOnly] = useState(false)
+  const activeDevice = breakpoint(width)
+  const device = deviceOnly ? activeDevice : 'adaptive'
+  const [route, setRoute] = useState(sitePath(session.previewUrl))
+  const [connected, setConnected] = useState(false)
+  const [blocked, setBlocked] = useState(false)
+  const [typing, setTyping] = useState(false)
+  const [fieldDirty, setFieldDirty] = useState(false)
+  const flush = useRef<number | null>(null)
+  const [src, setSrc] = useState(session.previewUrl)
+  const pendingFocus = useRef<Target | null>(null)
+  const origin = new URL(session.previewUrl).origin
+  const scale = full ? 1 : Math.min(1, area.width / width)
+  const height = Math.max(180, Math.floor(area.height / scale))
+  const editing = edit && !locked
+  const post = useCallback((message: ToBridge) => frame.current?.contentWindow?.postMessage(message, origin), [origin])
+  const sync = useCallback(() => post({type:'sync', edits:draft.edits, editing, scope, free, device}),
+    [post, draft.edits, editing, scope, free, device])
+  const showPanel = edit && !locked && panel
+  const chooseWidth = (w: number) => {
+    setWidth(w)
+    setFull(false)
+  }
+  function add(action: Edit) {
+    const edits = latest.current.edits
+    if (edits.some(edit => edit.id === action.id)) return
+    update({edits: [...edits, action], redo: []})
+  }
+  function place(content: InsertContent | null) {
+    fileRequest.current++
+    setPlacing(content?.kind ?? null)
+    if (content) {
+      setFree(false)
+      setPanel(null)
+    }
+    post({type:'place', content})
+  }
+  function chooseImage() {
+    if (placing) place(null)
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = imageTypes
+    const request = ++fileRequest.current
+    input.onchange = async () => {
+      const image = await readImage(input.files?.[0], notify)
+      if (image && request === fileRequest.current) place(image)
+    }
+    input.click()
+  }
+  function removeEdit(id: string) {
+    const {edits} = latest.current
+    const insertion = edits.find(e => e.id === id && e.change.kind === 'insert')
+    // Edits to a newly added layer cannot exist without its creation.
+    update({edits: edits.filter(e => e.id !== id && (!insertion ||
+      e.target.route !== insertion.target.route || e.target.selector !== insertion.target.selector)), redo: []})
+  }
+  function commit(change: Change) {
+    if (target) add({id: crypto.randomUUID(), target, viewport: {width, height}, scope, device, change})
+  }
+  function pageNote(text: string) {
+    add({
+      id: crypto.randomUUID(), viewport: {width, height}, scope: 'page', device: 'adaptive',
+      target: {tag:'body', selector:'body', text:'', route, canEditText:false, attributes:{}, styles:{},
+        box: {x:0, y:0, width, height}},
+      change: {kind:'note', text},
+    })
+    notify('Page note added to changes.')
+  }
+  const retry = state.status === 'pending' && state.direct && !busy
+  const activity = progress[state.status]
+  function apply() {
+    if (placing) place(null)
+    if (retry) return void submit('retry')
+    if (flush.current !== null || locked) return
+    if (!connected) {
+      if (latest.current.edits.length) void submit('apply')
+      return
+    }
+    // A click outside the frame may blur a live inline editor. Wait for the
+    // matching message, which follows all edits from that frame in FIFO order.
+    flush.current = window.setTimeout(() => {
+      flush.current = null
+      notify('The page did not respond. Check the preview before applying again.')
+    }, 3000)
+    post({type:'flush'})
+  }
+  function undo() {
+    const {edits, redo} = latest.current
+    if (edits.length) update({edits: edits.slice(0, -1), redo: [...redo, edits.at(-1)!]})
+  }
+  function redo() {
+    const {edits, redo} = latest.current
+    if (redo.length) update({edits: [...edits, redo.at(-1)!], redo: redo.slice(0, -1)})
+  }
+  function visit(edit: Edit) {
+    chooseWidth(edit.viewport.width)
+    if (edit.target.selector === 'body') {
+      if (route !== edit.target.route) navigate(edit.target.route)
+      post({type:'deselect'})
+    } else if (route === edit.target.route) post({type:'select', target: edit.target})
+    else if (edit.target.route.startsWith('/')) {
+      pendingFocus.current = edit.target
+      navigate(edit.target.route)
+    }
+    setPanel('inspector')
+  }
+  function navigate(path: string) {
+    place(null)
+    const url = origin + path
+    if (url === src) frame.current?.setAttribute('src', url)
+    setSrc(url)
+    setTarget(null)
+    setConnected(false)
+    setBlocked(false)
+  }
+  useEffect(() => {
+    // Only a horizontal window resize supersedes a manual preview width.
+    // Opening Properties or the mobile keyboard should just change the fit.
+    let previous = window.innerWidth
+    function resize() {
+      if (window.innerWidth === previous) return
+      previous = window.innerWidth
+      setWidth(browserWidth())
+    }
+    window.addEventListener('resize', resize)
+    return () => window.removeEventListener('resize', resize)
+  }, [])
+  useEffect(() => {
+    const obs = new ResizeObserver(([entry]) => setArea({
+      width: Math.max(1, Math.floor(entry.contentRect.width)),
+      height: Math.max(1, Math.floor(entry.contentRect.height)),
+    }))
+    obs.observe(stage.current!)
+    return () => obs.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!notice) return
+    const timeout = window.setTimeout(() => setNotice(''), 6000)
+    return () => clearTimeout(timeout)
+  }, [notice])
+  useEffect(() => {
+    if (version) {
+      setPanel(null)
+      navigate(route)
+    }
+  }, [version])
+  useEffect(() => {
+    if (connected) return
+    const timeout = window.setTimeout(() => setBlocked(true), 6500)
+    const ping = window.setInterval(() => post({type:'ping'}), 400)
+    return () => { clearTimeout(timeout); clearInterval(ping) }
+  }, [connected, post])
+  useEffect(sync, [sync])
+  useEffect(() => {
+    fileRequest.current++
+    setPlacing(null)
+  }, [editing, connected, route])
+  useEffect(() => {
+    function receive({source, origin: sender, data}: MessageEvent<FromBridge>) {
+      if (source !== frame.current?.contentWindow || sender !== origin || !data) return
+      switch (data.type) {
+        case 'ready':
+          setConnected(true)
+          setBlocked(false)
+          setRoute(data.route)
+          sync()
+          if (pendingFocus.current) {
+            post({type:'select', target:pendingFocus.current})
+            pendingFocus.current = null
+          }
+          break
+        case 'contextmenu':
+        case 'selection':
+          if (data.type === 'contextmenu') {
+            if (!editing || !frame.current) break
+            // Events don't bubble across the preview boundary. Open the menu
+            // in the editor so it stays readable even at a small canvas scale.
+            const iframe = frame.current
+            const rect = iframe.getBoundingClientRect()
+            iframe.dispatchEvent(new MouseEvent('contextmenu', {
+              bubbles: true, cancelable: true, button: 2,
+              clientX: rect.left + data.x * rect.width / iframe.offsetWidth,
+              clientY: rect.top + data.y * rect.height / iframe.offsetHeight,
+            }))
+          }
+          if (data.target?.selector !== target?.selector || data.target?.route !== target?.route) {
+            if (data.type === 'selection' && data.target) {
+              // Keep the phone keyboard and the new item visible together.
+              const justAdded = newlyPlaced.current === data.target.selector
+              if (!justAdded || !window.matchMedia('(max-width: 47rem)').matches) setPanel('inspector')
+              newlyPlaced.current = ''
+            }
+            setScope('instance')
+            setDeviceOnly(false)
+          }
+          setTarget(data.target)
+          break
+        case 'cancel-place': setPlacing(null); break
+        // A blur generated by switching to Preview can arrive after the mode
+        // changes. The bridge has already committed that edit.
+        case 'edit':
+          if (data.edit.change.kind === 'insert') {
+            newlyPlaced.current = data.edit.target.selector
+            setPlacing(null)
+          }
+          if (!locked) add(data.edit)
+          break
+        case 'typing': setTyping(data.active); break
+        case 'flushed':
+          if (flush.current !== null) {
+            clearTimeout(flush.current)
+            flush.current = null
+            if (latest.current.edits.length) void submit('apply')
+          }
+          break
+        case 'undo': undo(); break
+        case 'redo': redo(); break
+        case 'warning': notify(data.message); break
+      }
+    }
+    function shortcut(e: KeyboardEvent) {
+      if (menuOpen) return
+      if ((e.target as HTMLElement)?.matches('input,textarea,select,[contenteditable]')) return
+      if (e.key === 'Escape') {
+        place(null)
+        setPanel(null)
+      }
+      if (placing && e.key === 'Enter' && (e.target === document.body ||
+        (e.target as HTMLElement)?.matches('.palette [aria-pressed=true]'))) {
+        e.preventDefault()
+        post({type:'place-center'})
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) redo()
+        else undo()
+      }
+    }
+    window.addEventListener('message', receive)
+    window.addEventListener('keydown', shortcut)
+    return () => {
+      window.removeEventListener('message', receive)
+      window.removeEventListener('keydown', shortcut)
+    }
+  })
+
+  const count = draft.edits.length
+  const cleanUrl = new URL(session.targetUrl).origin + route
+  return <section className="studio">
+    <header className="toolbar">
+      <HStack gap={3} vAlign="center" className="leading">
+        <picture className="brand">
+          <source media="(max-width: 22rem)" srcSet={brandIcon}/>
+          <img src={brandLogo} alt="Lemmie Just Get That"/>
+        </picture>
+        <nav className="toggle" aria-label="Mode">
+          <Tool label="Edit" icon={MousePointer2} showLabel selected={edit} click={() => setEdit(true)}/>
+          <Tool label="Preview" icon={Eye} showLabel selected={!edit} click={() => setEdit(false)}/>
+        </nav>
+      </HStack>
+      <HStack gap={2} className="device" vAlign="center" hAlign="center">
+        <nav className="toggle" aria-label="Viewport">
+          {Object.entries(devices).map(([key,preset]) => <Tool key={key} {...preset}
+            selected={activeDevice === key} click={() => chooseWidth(preset.width)}/>)}
+        </nav>
+        <Field label="Viewport width" value={String(width)} save={v => chooseWidth(Math.round(+v))}
+          type="number" min={minWidth} max={maxWidth} className="width"/>
+        <small>px</small>
+      </HStack>
+      <HStack gap={1} hAlign="end" vAlign="center" className="actions">
+        <Tool label="Undo" icon={Undo2} click={undo} disabled={!count || locked}/>
+        <Tool label="Redo" icon={Redo2} click={redo} disabled={!draft.redo.length || locked}/>
+        <Tool label="Changes" icon={HistoryIcon} selected={showPanel === 'history'}
+          click={() => { setEdit(true); setPanel(showPanel === 'history' ? null : 'history') }} disabled={locked}/>
+        <button className="apply" onClick={apply} aria-live="polite"
+          disabled={(!count && !typing && !fieldDirty) || (locked && !retry) || !online}>
+          {activity ? <>{state.status === 'queued' ? <CheckCheck size={15}/> : <LoaderCircle className="spin" size={15}/>} {activity}</>
+            : <><Sparkles size={15}/> Apply to AI {count > 0 && <b>{count}</b>}</>}
+        </button>
+      </HStack>
+    </header>
+    <section className="workbench">
+      <section className="canvas">
+        <header className="framebar">
+          {placing ? <HStack gap={1} vAlign="center" className="placing">
+            <strong role="status">Click to place {placing === 'text' ? 'text' : 'image'}</strong>
+            <Tool label="Cancel placement" icon={X} click={() => place(null)}/>
+          </HStack> : <HStack gap={1} vAlign="center" className="address">
+            <Tool label="Refresh page" icon={RotateCw} click={() => navigate(route)}/>
+            <a title={cleanUrl} href={cleanUrl} target="_blank" rel="noreferrer">
+              <b>{new URL(session.targetUrl).host + route}</b><ArrowUpRight size={13}/>
+            </a>
+          </HStack>}
+          <HStack gap={2} vAlign="center">
+            {retry && !state.message && <Button label="Return to editing" variant="ghost" size="sm" onClick={() => submit('reopen')}/>}
+            <small className="save" role="status">
+              {online && !unsaved && !saving && <CheckCheck size={13}/>}
+              {!online ? 'Disconnected' : unsaved ? 'Unsaved changes' : saving ? 'Saving…' : 'Saved locally'}
+            </small>
+            <button className="scale" aria-label={full ? 'Fit to window' : 'Zoom to 100%'} title={full ? 'Fit to window' : 'Zoom to 100%'}
+              onClick={() => setFull(!full)}>{Math.round(scale * 100)}% · {full ? 'Actual' : 'Fit'}</button>
+          </HStack>
+        </header>
+        <section ref={stage} className="stage">
+          <section className="artboard" style={{width: width * scale, height: height * scale}}>
+            <ContextMenu label="Layer order" isDisabled={!editing} onOpenChange={setMenuOpen}
+              menuWidth="12rem" items={[
+                {label:'Send to front', icon:<BringToFront size={16}/>, onClick:() => commit({kind:'layer',direction:'front'})},
+                {label:'Send to back', icon:<SendToBack size={16}/>, onClick:() => commit({kind:'layer',direction:'back'})},
+              ]}>
+              <iframe title="Website preview" src={src} ref={frame}
+                onLoad={() => { setConnected(false); setTyping(false); post({type:'ping'}) }}
+                style={{width, height, transform:'scale(' + scale + ')', pointerEvents:menuOpen ? 'none' : undefined}}/>
+            </ContextMenu>
+          </section>
+        </section>
+        <footer>
+          <small className="hint">{!edit ? 'Interact with your website' :
+            placing ? 'Enter to center · Esc to cancel' :
+            target?.tag === 'img' ? 'Drag edges to resize the frame · Drag corners to scale' :
+            free ? 'Drag to position freely' : 'Double-click text to edit · Alt-drag to move freely'}</small>
+          {editing && <nav className="palette" aria-label="Editing tools">
+            <Tool label="Select" icon={MousePointer2} selected={!free && !placing} click={() => { place(null); setFree(false) }}/>
+            <Tool label="Free move" icon={Move} selected={free} click={() => { place(null); setFree(true) }}/>
+            <Tool label="Add text" icon={Type} showLabel selected={placing === 'text'} disabled={!connected}
+              click={() => place(placing === 'text' ? null : {kind:'text', text:'Your text'})}/>
+            <Tool label="Add image" icon={ImagePlus} showLabel selected={placing === 'image'} disabled={!connected}
+              click={() => { if (placing === 'image') place(null); else chooseImage() }}/>
+            <Tool label="Properties" icon={PanelRight} selected={showPanel === 'inspector'}
+              click={() => setPanel(panel === 'inspector' ? null : 'inspector')}/>
+          </nav>}
+          <small className="dimension">{width} × {height}</small>
+        </footer>
+        {blocked && !locked && <section role="alert" className="disconnected">Editing tools unavailable. Check the local server and the app’s browser security settings.
+          <Note label="Add page note" save={pageNote}/>
+          <Button label="Retry" size="sm" onClick={() => navigate(route)}/></section>}
+        {locked && <Handoff state={state} reopen={() => submit('reopen')}/>}
+      </section>
+      {showPanel && <aside onInput={e => setFieldDirty(!(e.target as HTMLElement).closest('form'))}
+        onBlur={() => setFieldDirty(false)}>
+        <header>
+          <strong>{panel === 'history' ? 'Changes (' + count + ')' : 'Properties'}</strong>
+          <IconButton icon={<X size={15}/>} label="Close panel" size="sm" variant="ghost" onClick={() => setPanel(null)}/>
+        </header>
+        {panel === 'history' ? <History edits={draft.edits} visit={visit}
+          remove={removeEdit}
+          discard={() => { if (confirm('Discard all draft changes?')) update({edits:[],redo:[]}) }}/>
+          : target ? <Inspector key={target.route + target.selector} {...{target, commit, scope, setScope, device}}
+            setDevice={value => {
+              setDeviceOnly(value !== 'adaptive')
+              if (value !== 'adaptive' && activeDevice !== value) chooseWidth(devices[value].width)
+            }}
+            report={notify} edits={draft.edits} selectParent={() => post({type:'parent'})}
+            reset={() => update({edits: draft.edits.filter(e => e.target.route !== target.route || e.target.selector !== target.selector), redo:[]})}/>
+          : <section className="empty"><MousePointerClick size={24}/><p>Select an element on the page to edit it.</p>
+            <Note label="Add page note" save={pageNote}/></section>}
+      </aside>}
+    </section>
+    {notice && <button className="toast" role="status" onClick={() => setNotice('')}>{notice}<X size={14}/></button>}
+  </section>
+}
+
+function App() {
+  const [session, setSession] = useState<Session>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    request<Session>('session').then(setSession).catch(err => setError(err.message))
+  }, [])
+  return <Theme theme={neutralTheme} mode="light">
+    {session ? <Editor session={session}/> :
+      <VStack className="empty" gap={3}><p>{error || 'Opening your editor…'}</p>
+        {error && <Button label="Reconnect" onClick={() => location.reload()}/>}
+      </VStack>}
+  </Theme>
+}
+
+createRoot(document.getElementById('app')!).render(<App/>)

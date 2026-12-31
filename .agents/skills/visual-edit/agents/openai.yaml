@@ -1,0 +1,4 @@
+interface:
+  display_name: "Visual Edit"
+  short_description: "Edit local websites visually and apply responsive changes"
+  default_prompt: "Use $visual-edit to open my existing app for visual editing and adapt my changes across screen sizes."

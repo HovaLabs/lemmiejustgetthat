@@ -1,0 +1,6 @@
+{
+  "name":"account-site",
+  "private":true,
+  "scripts":{"dev":"next dev --hostname 127.0.0.1 --port 0","build":"next build --webpack"},
+  "dependencies":{"next":"^16","react":"^19","react-dom":"^19"}
+}

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Website — A website about being a website</title>
+  <meta name="description" content="Meet a website that explains its own text, images and links.">
+  <link rel="icon" href="globe.svg">
+  <link rel="stylesheet" href="style.css">
+  <script src="theme.js" defer></script>
+</head>
+<body id="top">
+  <header class="wrap">
+    <a class="brand" href="#top" aria-label="Website home">Website</a>
+    <nav aria-label="Main">
+      <a href="#parts">What’s inside</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <button class="theme" type="button" aria-pressed="false">
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M20.7 14.2A9.2 9.2 0 0 1 9.8 3.3a9.2 9.2 0 1 0 10.9 10.9Z"/>
+      </svg>
+      Dark mode
+    </button>
+  </header>
+  <main>
+    <section class="hero wrap">
+      <section class="copy">
+        <h1>Hi, I’m a<br><em>website.</em></h1>
+        <p>I live in your browser. I’m made of words, pictures, and things you can click. Like this button.</p>
+        <a class="button" href="#parts">See how I work
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7"/></svg>
+        </a>
+      </section>
+      <figure>
+        <img src="computer.webp" width="1254" height="1254" fetchpriority="high"
+          alt="A smiling retro computer with a bright blue screen and an orange mouse">
+        <svg class="rays" aria-hidden="true" viewBox="0 0 96 96">
+          <path d="M64 47 55 7M43 59 12 32M38 79 7 76"/>
+        </svg>
+        <svg class="spark" aria-hidden="true" viewBox="0 0 80 90">
+          <path d="M36 19Q38 51 66 55Q39 58 36 89Q32 59 4 55Q32 51 36 19M65 0Q66 15 80 17Q66 19 65 34Q63 19 50 17Q63 15 65 0"/>
+        </svg>
+      </figure>
+    </section>
+    <section id="parts">
+      <div class="wrap">
+        <h2>What I’m made of</h2>
+        <div class="parts">
+          <article>
+            <svg aria-hidden="true" viewBox="0 0 48 48">
+              <path d="M7 16V8h34v8m-17-8v32m-8 0h16"/>
+            </svg>
+            <h3>Text</h3>
+            <p>These very words. My headings help you skim, and my paragraphs fill in the details.</p>
+          </article>
+          <article>
+            <svg aria-hidden="true" viewBox="0 0 48 48">
+              <rect x="4" y="7" width="40" height="34" rx="5"/>
+              <circle cx="16" cy="18" r="4"/>
+              <path d="m5 36 11-10 6 6 10-12 12 13"/>
+            </svg>
+            <h3>Images</h3>
+            <p>That smiling computer up top is an image. It also has a written description for people who use screen readers.</p>
+          </article>
+          <article>
+            <svg aria-hidden="true" viewBox="0 0 48 48">
+              <path d="m18 20-7 7a9 9 0 0 0 13 13l8-8m-16-16 8-8a9 9 0 0 1 13 13l-7 7M17 31l14-14"/>
+            </svg>
+            <h3>Links</h3>
+            <p>I can take you across the internet or just a little further down this page. <a href="#faq">Try this one.</a></p>
+          </article>
+        </div>
+      </div>
+    </section>
+    <section class="wrap" id="faq">
+      <h2>Questions for me</h2>
+      <details>
+        <summary>How did you get here?</summary>
+        <p>Your browser asked a server for my files. It read my HTML, applied my styles, and put everything together on your screen.</p>
+      </details>
+      <details>
+        <summary>Do you look different on a phone?</summary>
+        <p>Yes. On a wide screen my picture sits beside my headline. On a narrow screen it moves underneath so the words have room to breathe.</p>
+      </details>
+      <details>
+        <summary>What’s at the bottom of a website?</summary>
+        <p>Usually a footer. Mine has a shortcut back to the top, in case you want to do all that scrolling again.</p>
+      </details>
+    </section>
+  </main>
+  <footer class="wrap">
+    <p>This is my footer.</p>
+    <a href="#top">Back to top ↑</a>
+  </footer>
+</body>
+</html>

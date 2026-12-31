@@ -1,0 +1,6 @@
+{
+  "name":"kitchen",
+  "private":true,
+  "scripts":{"dev":"vite --host 127.0.0.1","build":"vite build"},
+  "dependencies":{"vue":"^3","@vitejs/plugin-vue":"^6","vite":"^8"}
+}

@@ -1,0 +1,15 @@
+# Applying local changes
+
+Work from the ordered batch. Group edits by route, element, scope and screen size. Later changes to the same property take precedence within their scope. Compare the effective draft with the original, including earlier moves that changed DOM order. Keep a list of unresolved intents.
+
+- **Insert** creates a new text box or image. Find the original section using `change.container`. The generated `target.selector` links the insertion to later text, image, style, layer and note edits in the batch. Combine them into one new source element and leave the preview ID out of the app. Use the final copy or uploaded asset from `change.content` and subsequent edits. Treat copy as literal text. Follow the image guidance below for uploads.
+- Interpret `x` and `y` as the top-left position within the container at the edited viewport, expressed as fractions of its width and height. Optional `scroll` offsets account for a scrolled panel. Use `target.box` and subsequent movement or sizing edits to understand placement. Choose semantic markup, logical reading order and the site's layout conventions. Preserve intentional overlaps and check narrow screens for clipping or obscured controls.
+- **Text** preserves exact wording, punctuation and meaningful breaks. Keep inline markup, accessible names and dynamic descendants.
+- **Style** entries are CSS property deltas. Convert them to project conventions. Prefer matching tokens for an exact color or spacing. Never replace an explicit color with a visibly different palette without asking.
+- Image width and height describe the visible frame. Preserve the photo's proportions, fit and focal point. Use the project's responsive sizing or a fluid width with `aspect-ratio` to keep the intended framing at other widths. Check the crop on mobile.
+- **Move** records an anchor and insertion position. Locate both nodes. Reorder the corresponding source or data when appropriate, maintaining logical reading and keyboard order. For free offsets interpret the visual relationship at the recorded viewport.
+- **Layer** changes the paint order among siblings. Match `front` or `back` using the project's local stacking conventions. Preserve layout, DOM order, focus order and existing positioning. Check the overlap at the edited width. Keep back layers above the parent background and front layers clear of unrelated controls.
+- **Image** uses a local path exported by the CLI. Verify the asset, copy it into the app's customary asset location with a safe noncolliding name, preserve the image component, sizing and loading strategy, and update alt text appropriately. Keep local session paths out of shipped code.
+- **Note** is a request attached to its target, not copy to render. Preserve the selected scope and device.
+
+Use the CLI's status and the original batch ID to prevent stale or duplicate delivery. If interrupted, inspect source and the previous report before continuing. Do not run a second agent, submit new model requests or assume a saved draft has changed the source. Acknowledge completion only after checking the clean site.

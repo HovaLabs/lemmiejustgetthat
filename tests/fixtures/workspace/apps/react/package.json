@@ -1,0 +1,6 @@
+{
+  "name":"dashboard",
+  "private":true,
+  "scripts":{"dev":"vite --host 127.0.0.1","build":"vite build"},
+  "dependencies":{"react":"^19","react-dom":"^19","vite":"^8","@tailwindcss/vite":"^4","tailwindcss":"^4"}
+}

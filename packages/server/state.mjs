@@ -1,0 +1,121 @@
+import { randomBytes, createHash } from 'node:crypto'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+
+export const unique = () => randomBytes(24).toString('hex')
+export const empty = () => ({edits: [], redo: []})
+export function problem(message, code = 400) {
+  throw Object.assign(new Error(message), {code})
+}
+
+export function paths(cwd) {
+  const hash = createHash('sha256').update(cwd).digest('hex').slice(0, 24)
+  const dir = join(process.env.VISUAL_EDIT_HOME || join(homedir(), '.local', 'state', 'visual-edit'), hash)
+  return {
+    dir, active: join(dir, 'active.json'), state: join(dir, 'state.json'),
+    log: join(dir, 'server.log'), lock: join(dir, 'starting'),
+    batch(id) {
+      if (!/^[0-9a-f]{16}$/.test(id)) problem('Invalid batch ID')
+      return join(dir, id, 'changes.json')
+    }
+  }
+}
+
+export function read(path) {
+  if (existsSync(path)) return JSON.parse(readFileSync(path, 'utf8'))
+}
+
+export function write(path, value) {
+  const temp = path + '.' + unique()
+  writeFileSync(temp, JSON.stringify(value), {mode: 0o600, flag:'wx'})
+  renameSync(temp, path)
+}
+
+const raster = /^data:image\/(png|gif|webp|jpeg|avif);base64,/i
+function validateImage(src) {
+  const prefix = typeof src === 'string' && raster.exec(src)
+  const data = prefix && src.slice(prefix[0].length)
+  if (!data || data.length % 4 !== 0 || Buffer.byteLength(data, 'base64') > 5 * 1024 * 1024 ||
+      !/^[a-z0-9+/]+={0,2}$/i.test(data)) {
+    problem('Use a raster image up to 5 MB')
+  }
+}
+
+function validateInsert({id, target, change}) {
+  const {container, content, x, y, width, scroll} = change
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) ||
+      target.selector !== '#visual-edit-' + id || typeof container?.selector !== 'string' ||
+      !container.selector.trim() || container.selector === target.selector || container.route !== target.route ||
+      typeof container.tag !== 'string' || !container.tag || !container.attributes ||
+      typeof container.attributes !== 'object') problem('Invalid insertion target')
+  if (![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 1) ||
+      (scroll !== undefined && (!Number.isFinite(scroll?.top) || !Number.isFinite(scroll?.left))) ||
+      !Number.isFinite(width) || width <= 0) problem('Invalid insertion position or width')
+  if (content?.kind === 'text' && target.tag === 'p' && typeof content.text === 'string') return
+  if (content?.kind !== 'image' || target.tag !== 'img' || typeof content.name !== 'string' ||
+      ![content.width, content.height].every(value => Number.isSafeInteger(value) && value > 0)) {
+    problem('Invalid insertion content')
+  }
+  validateImage(content.src)
+}
+
+export function draft({edits, redo = []}) {
+  if (!Array.isArray(edits) || !Array.isArray(redo)) problem('Expected a list of edits')
+  for (const edit of [...edits, ...redo]) {
+    const {target, change, viewport, scope, device} = edit || {}
+    if (typeof edit?.id !== 'string' || !target?.selector || typeof target.selector !== 'string' ||
+      typeof target.route !== 'string' || !target.route.startsWith('/') ||
+      !(viewport?.width > 0 && viewport?.height > 0) ||
+      !['instance', 'page', 'all'].includes(scope) ||
+      !['adaptive', 'mobile', 'tablet', 'desktop'].includes(device)) problem('Invalid edit target or scope')
+    switch (change?.kind) {
+      case 'insert':
+        validateInsert(edit)
+        break
+      case 'text':
+      case 'note':
+        if (typeof change.text !== 'string') problem('Invalid text')
+        break
+      case 'image':
+        validateImage(change.src)
+        break
+      case 'style':
+        if (!change.styles || typeof change.styles !== 'object' ||
+          !Object.values(change.styles).every(s => typeof s === 'string')) problem('Invalid styles')
+        break
+      case 'move':
+        if (typeof change.anchor !== 'string' || !['before', 'after', 'inside'].includes(change.position)) problem('Invalid move')
+        break
+      case 'layer':
+        if (!['front', 'back'].includes(change.direction)) problem('Invalid layer direction')
+        break
+      default: problem('Unknown edit type')
+    }
+  }
+  return {edits, redo}
+}
+
+// Keep replayable data URLs in the private draft. The immutable agent copy
+// references local binary assets, so long payloads never swamp the conversation.
+export function submit(files, cwd, targetUrl, edits) {
+  if (!edits.length) problem('Nothing to apply')
+  const id = randomBytes(8).toString('hex')
+  const dir = join(files.dir, id)
+  mkdirSync(dir, {mode: 0o700})
+  const batch = {id, cwd, targetUrl, createdAt:new Date().toISOString(), edits}
+  const assets = new Map()
+  const data = JSON.stringify(batch, (_key, value) => {
+    if (typeof value !== 'string' || !value.startsWith('data:')) return value
+    const image = raster.exec(value)
+    if (!image) return value.length > 2048 ? '[embedded data omitted]' : value
+    if (!assets.has(value)) {
+      const path = join(dir, 'image-' + (assets.size + 1) + '.' + image[1].toLowerCase())
+      writeFileSync(path, Buffer.from(value.slice(image[0].length), 'base64'), {mode: 0o600, flag:'wx'})
+      assets.set(value, path)
+    }
+    return assets.get(value)
+  })
+  writeFileSync(files.batch(id), data, {mode:0o600, flag:'wx'})
+  return id
+}

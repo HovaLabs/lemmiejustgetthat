@@ -1,0 +1,156 @@
+@font-face {
+  font-family: Bricolage;
+  src: url(brand.woff2) format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  --paper: #fffdf5;
+  --ink: #191a20;
+  --accent: #244af0;
+  --tint: #e6ebff;
+  --orange: #ff681d;
+}
+:root.dark {
+  color-scheme: dark;
+  --paper: #141623;
+  --ink: #fffdf5;
+  --accent: #97b0ff;
+  --tint: #202945;
+  --orange: #ff934e;
+}
+* { box-sizing: border-box }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 500 1.125rem/1.5 Bricolage, sans-serif;
+}
+h1, h2, h3, p, figure { margin: 0 }
+a { color: inherit; text-underline-offset: .18em }
+svg {
+  display: block;
+  width: 1.25em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+:focus-visible { outline: 3px solid var(--accent); outline-offset: .3rem }
+.wrap { width: min(86%, 78rem); margin-inline: auto }
+
+header, nav, footer, .brand, .theme, .button {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+}
+header, footer { justify-content: space-between; padding-block: 2rem }
+header a, .button { text-decoration: none }
+.brand { font-size: clamp(1.65rem, 2.6vw, 2.2rem); font-weight: 800; letter-spacing: -.055em }
+.brand::before {
+  content: "";
+  width: 1.18em;
+  aspect-ratio: 1;
+  mask: url(globe.svg) center / contain no-repeat;
+  background: var(--accent);
+}
+nav { gap: clamp(1.5rem, 3.5vw, 3.5rem); font-weight: 650 }
+nav a:hover { text-decoration: underline }
+.theme {
+  cursor: pointer;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 650;
+  border-radius: 2rem;
+  border: 1.5px solid;
+  background: transparent;
+  padding: .65rem 1.2rem;
+  color: inherit;
+}
+.theme:hover, .theme[aria-pressed="true"] { background: var(--ink); color: var(--paper) }
+
+.hero {
+  display: grid;
+  grid-template-columns: 1fr 47%;
+  gap: 3%;
+  align-items: center;
+  padding-block: clamp(2rem, 5vw, 5rem) clamp(4.5rem, 8vw, 8rem);
+}
+.copy { z-index: 1 }
+h1 {
+  font-size: clamp(4rem, 9.6vw, 8.7rem);
+  line-height: .93;
+  font-weight: 800;
+  letter-spacing: -.05em;
+}
+em { font-style: normal; color: var(--accent) }
+.copy p {
+  max-width: 35ch;
+  margin-block: 1.6em;
+  font-size: clamp(1.125rem, 1.65vw, 1.45rem);
+  letter-spacing: -.015em;
+  text-wrap: pretty;
+}
+.button {
+  width: fit-content;
+  padding: .95rem 1.6rem;
+  border-radius: 3rem;
+  gap: 1.1em;
+  background: var(--accent);
+  color: var(--paper);
+  font-weight: 700;
+  font-size: clamp(1.1rem, 1.4vw, 1.25rem);
+}
+.button:hover { background: var(--ink) }
+figure { position: relative; margin-inline: 2% 3% }
+figure img { display: block; width: 100%; height: auto; object-fit: cover }
+figure svg { pointer-events: none; position: absolute }
+.rays { color: var(--orange); stroke-width: 8; width: 15%; top: 3%; left: 0 }
+.spark { fill: var(--accent); stroke: none; width: 12%; top: 0; right: -3% }
+
+#parts, #faq { padding-block: clamp(3.5rem, 7vw, 7rem) }
+#parts { background: var(--tint) }
+h2 { font-size: clamp(2.25rem, 4.8vw, 4.5rem); line-height: 1.03; letter-spacing: -.055em; margin-bottom: 1em }
+.parts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6% }
+.parts svg { color: var(--accent); width: 3rem; stroke-width: 3.5 }
+h3 { font-size: 2rem; letter-spacing: -.045em; margin-block: .48em .24em }
+.parts p { max-width: 34ch; text-wrap: pretty }
+.parts a { display: inline-block; color: var(--accent); font-weight: 700 }
+details, footer { border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent) }
+summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  cursor: pointer;
+  list-style: none;
+  padding-block: 1.3rem;
+  font-size: clamp(1.25rem, 2.2vw, 1.9rem);
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+summary::-webkit-details-marker { display: none }
+summary::after { content: "+"; color: var(--accent); font-size: 1.35em; line-height: 1 }
+details[open] summary::after { content: "−" }
+details p { max-width: 60ch; padding-bottom: 1.75rem }
+footer { font-weight: 650 }
+
+@media (max-width: 760px) {
+  .wrap { width: 88% }
+  header, footer { padding-block: 1.25rem }
+  .brand { gap: .32rem; font-size: clamp(1.3rem, 6.5vw, 1.7rem) }
+  nav { display: none }
+  .theme { gap: .38rem; font-size: .9rem; padding: .55rem .8rem }
+  .hero { grid-template-columns: minmax(0, 1fr); gap: 3rem; padding-block: 2.25rem 3.5rem }
+  h1 { font-size: min(19vw, 6.5rem) }
+  .copy p { margin-block: 1.3em }
+  figure { width: min(94%, 26rem); margin-inline: auto }
+  .parts { grid-template-columns: 1fr; gap: 2.25rem }
+  .parts p { max-width: 46ch }
+  .parts svg { width: 2.3rem }
+  h3 { font-size: 1.6rem }
+  footer { font-size: 1rem }
+}

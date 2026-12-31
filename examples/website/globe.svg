@@ -1,0 +1,7 @@
+<svg viewBox="0 0 48 48" fill="none" stroke="#244af0" stroke-width="2.8" xmlns="http://www.w3.org/2000/svg">
+  <g transform="rotate(-22 24 24)">
+    <circle cx="24" cy="24" r="21"/>
+    <ellipse cx="24" cy="24" rx="9" ry="21"/>
+    <path d="M3 24h42M7 12q17 7 34 0M7 36q17-7 34 0"/>
+  </g>
+</svg>

@@ -1,0 +1,49 @@
+{
+  "name": "lemmiejustgetthat",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "description": "Visual editing for local websites with Codex and Claude Code",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "bin": {
+    "visual-edit": "./packages/cli/index.mjs"
+  },
+  "scripts": {
+    "build": "tsc --noEmit && npm run build:assets",
+    "build:assets": "vite build && esbuild packages/bridge/index.ts --bundle --format=iife --outfile=dist/bridge.js --target=es2022",
+    "setup": "npm run build && playwright install chromium && node scripts/setup.mjs",
+    "visual-edit": "node packages/cli/index.mjs",
+    "demo": "node packages/cli/index.mjs start --cwd examples/website",
+    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:frameworks": "node --test tests/frameworks.integration.mjs",
+    "test:clients": "node --test tests/clients.integration.mjs"
+  },
+  "dependencies": {
+    "@astryxdesign/core": "^0.7.28",
+    "@astryxdesign/theme-neutral": "^0.7.28",
+    "@stylexjs/stylex": "^0.19.2",
+    "lucide-react": "^1.96.0",
+    "playwright": "^1.66.1",
+    "pngjs": "^7.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@astryxdesign/cli": "^0.7.28",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  },
+  "overrides": {
+    "htmlparser2": {
+      "domutils": "^4.1.2"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+@font-face { font-family: Bricolage; src: url(brand.woff2); font-weight: 200 800; font-display: swap }
+* { box-sizing: border-box }
+body { margin: 0; background: #fffcf4; color: #233725; font: 500 1.125rem/1.5 Bricolage, sans-serif }
+header, .hero, footer { display: flex; align-items: center; justify-content: space-between; gap: 4%; margin: auto; width: min(88%, 1280px) }
+header { padding-block: 2rem }
+a { color: inherit; text-decoration: none }
+.brand, nav, .book { display: inline-flex; align-items: center; gap: .6rem }
+.brand { font-weight: 800; font-size: clamp(1.35rem, 3.1vw, 2.3rem); letter-spacing: -.06em }
+.brand svg { transform: rotate(-12deg); fill: #eb522f }
+nav { gap: 2.6rem }
+nav a:hover, footer a { text-decoration: underline; text-underline-offset: .3em }
+.book { padding: .82rem 1.5rem; border-radius: 3em; background: #233725; color: #fffcf4; font-weight: 650; gap: 1.15rem }
+.book:hover { background: #435e33 }
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+  padding-block: clamp(4rem, 8.8vw, 8rem) clamp(2rem, 3.2vw, 3rem);
+}
+/* The copy and portrait share a grid cell so the photo sets the hero height. */
+.copy, figure { grid-area: 1 / 1 }
+.copy { width: 51%; margin-bottom: 11%; z-index: 1 }
+.location { font-size: .87rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase }
+h1, h2, p, figure { margin: 0 }
+h1 { letter-spacing: -.043em; font-size: clamp(3rem, 7.9vw, 7.5rem); font-weight: 780; line-height: .92; margin-block: .25em }
+em { color: #d94120; font-style: normal }
+.copy p:not(.location) { max-width: 36ch; font-size: clamp(1rem, 1.65vw, 1.45rem) }
+.copy .book { margin-top: 2.1rem; padding: 1rem 1.8rem }
+@media (width > 760px) {
+  .copy p:not(.location) { width: 85%; text-wrap: pretty }
+  /* Outline the overlapping letters in the page color, keeping the photo clear. */
+  .copy h1, .copy p { paint-order: stroke fill; -webkit-text-stroke: .065em #fffcf4 }
+  .copy p { -webkit-text-stroke-width: .16em }
+}
+figure { width: min(78.4%, 993px); justify-self: end; margin-right: 1.9%; position: relative }
+img {
+  width: 100%; height: auto; aspect-ratio: 993 / 966; object-fit: cover;
+  display: block; border-radius: 48% 48% 13% 13%;
+}
+figcaption { position: absolute; bottom: 18%; left: 52%; translate: -50%; padding: .45rem 1.15rem; border-radius: 100%; background: #f4f990; border: 2px solid; font-size: clamp(1.2rem, 2.2vw, 2rem); font-weight: 750; transform: rotate(-11deg) }
+#services { background: #e5edd5; padding: 5rem max(6%, calc((100% - 1280px)/2)) }
+h2 { font-size: clamp(2.3rem, 4.4vw, 4.25rem); line-height: 1.1; letter-spacing: -.06em; margin-bottom: .6em }
+details { border-top: 1px solid #849580; padding-block: 1.3rem }
+summary { cursor: pointer; font-size: clamp(1.15rem, 2vw, 1.7rem); font-weight: 650 }
+small { float: right; font-size: .72em; line-height: 2.1 }
+footer { padding-block: 5rem; align-items: start; flex-wrap: wrap; row-gap: 2rem }
+footer a { display: inline-block }
+@media (max-width: 760px) {
+  header { padding-block: 1.25rem }
+  header .book { padding: .65rem 1rem; font-size: .9rem }
+  .brand { gap: .25rem }
+  .brand svg { width: 1.25em }
+  nav { display: none }
+  .hero { padding-block: 2rem 4rem; gap: 2rem }
+  .copy, figure { grid-area: auto; width: 100%; margin: 0 }
+  h1 { font-size: min(15vw, 6rem) }
+  figure { max-width: 35rem; justify-self: center }
+  .copy .book { margin-top: 1.5rem }
+  .location { font-size: .75rem }
+  #services, footer { padding-block: 3rem }
+}
