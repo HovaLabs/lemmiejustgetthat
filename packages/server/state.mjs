@@ -53,6 +53,9 @@ function validateInsert({id, target, change}) {
       (scroll !== undefined && (!Number.isFinite(scroll?.top) || !Number.isFinite(scroll?.left))) ||
       !Number.isFinite(width) || width <= 0) problem('Invalid insertion position or width')
   if (content?.kind === 'text' && target.tag === 'p' && typeof content.text === 'string') return
+  if (content?.kind === 'line' && target.tag === 'span' && Number.isFinite(content.angle) &&
+      Number.isFinite(content.thickness) && content.thickness > 0 &&
+      typeof content.color === 'string' && /^#[a-f0-9]{6}$/i.test(content.color)) return
   if (content?.kind !== 'image' || target.tag !== 'img' || typeof content.name !== 'string' ||
       ![content.width, content.height].every(value => Number.isSafeInteger(value) && value > 0)) {
     problem('Invalid insertion content')
@@ -60,9 +63,15 @@ function validateInsert({id, target, change}) {
   validateImage(content.src)
 }
 
+function validPoint(point) {
+  return Number.isFinite(point?.x) && Number.isFinite(point?.y)
+}
+
 export function draft({edits, redo = []}) {
   if (!Array.isArray(edits) || !Array.isArray(redo)) problem('Expected a list of edits')
-  for (const edit of [...edits, ...redo]) {
+  // The last redo entry is replayed first, possibly restoring the line itself.
+  const lines = new Map()
+  for (const edit of [...edits, ...redo.toReversed()]) {
     const {target, change, viewport, scope, device} = edit || {}
     if (typeof edit?.id !== 'string' || !target?.selector || typeof target.selector !== 'string' ||
       typeof target.route !== 'string' || !target.route.startsWith('/') ||
@@ -70,8 +79,20 @@ export function draft({edits, redo = []}) {
       !['instance', 'page', 'all'].includes(scope) ||
       !['adaptive', 'mobile', 'tablet', 'desktop'].includes(device)) problem('Invalid edit target or scope')
     switch (change?.kind) {
+      case 'delete':
+        if (!target.tag || ['html', 'head', 'body'].includes(target.tag)) problem('Invalid deletion target')
+        break
       case 'insert':
         validateInsert(edit)
+        if (change.content.kind === 'line') lines.set(target.selector, target.route)
+        break
+      case 'path':
+        if (target.tag !== 'span' || lines.get(target.selector) !== target.route) problem('Invalid line target')
+        if (!Number.isFinite(change.width) || change.width <= 0) problem('Invalid line width')
+        if (!Array.isArray(change.points) || change.points.length < 2 ||
+            !change.points.every(point => validPoint(point) &&
+              (point.in === undefined || validPoint(point.in)) &&
+              (point.out === undefined || validPoint(point.out)))) problem('Invalid line points')
         break
       case 'text':
       case 'note':

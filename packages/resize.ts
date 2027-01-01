@@ -26,3 +26,13 @@ export function resizeBox(target: Target, width: number, height: number) {
   }
   return patch
 }
+
+// Let copy reflow, even if a previous resize set an explicit height.
+export function resizeTextBox(target: Target, width: number) {
+  const patch = resizeBox(target, width, target.box.height)
+  patch.height = 'auto'
+  patch['min-width'] = '0'
+  patch['overflow-wrap'] = 'anywhere'
+  patch['text-wrap-mode'] = 'wrap'
+  return patch
+}

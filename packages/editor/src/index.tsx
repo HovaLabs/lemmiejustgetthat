@@ -6,12 +6,13 @@ import {ContextMenu} from '@astryxdesign/core/ContextMenu'
 import {IconButton} from '@astryxdesign/core/IconButton'
 import {HStack, VStack} from '@astryxdesign/core/Layout'
 import {
-  ArrowUpRight, BringToFront, CheckCheck, Eye, History as HistoryIcon, ImagePlus, SendToBack, Type,
+  ArrowUpRight, BringToFront, CheckCheck, Eye, History as HistoryIcon, ImagePlus, ImageUp, SendToBack, Type,
   LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
-  Smartphone, Sparkles, Tablet, Undo2, X, type LucideIcon,
+  Slash, Smartphone, Sparkles, Tablet, Undo2, X, type LucideIcon,
 } from 'lucide-react'
 import type {Change, Edit, FromBridge, InsertContent, Scope, Target, ToBridge} from '../../protocol'
 import {breakpoint} from '../../resize'
+import {isDeleteShortcut} from '../../shortcuts'
 import type {Session, Status, Update} from '../../session'
 import brandIcon from '../../../brand/lemmie.svg'
 import brandLogo from '../../../brand/lemmie-just-get-that.svg'
@@ -62,7 +63,7 @@ function Handoff({state, reopen}: {state: Update, reopen: () => void}) {
 function Editor({session}: {session: Session}) {
   const [notice, setNotice] = useState('')
   const notify = useCallback((message: string) => setNotice(message), [])
-  const {state, draft, locked, busy, saving, unsaved, online, version, update, submit, latest} = useSession(session, notify)
+  const {state, draft, edits, locked, busy, saving, unsaved, online, version, update, submit, latest} = useSession(session, notify)
   const frame = useRef<HTMLIFrameElement>(null)
   const stage = useRef<HTMLElement>(null)
   const [area, setArea] = useState({width: window.innerWidth, height: window.innerHeight})
@@ -93,8 +94,8 @@ function Editor({session}: {session: Session}) {
   const height = Math.max(180, Math.floor(area.height / scale))
   const editing = edit && !locked
   const post = useCallback((message: ToBridge) => frame.current?.contentWindow?.postMessage(message, origin), [origin])
-  const sync = useCallback(() => post({type:'sync', edits:draft.edits, editing, scope, free, device}),
-    [post, draft.edits, editing, scope, free, device])
+  const sync = useCallback(() => post({type:'sync', edits, editing, scope, free, device}),
+    [post, edits, editing, scope, free, device])
   const showPanel = edit && !locked && panel
   const chooseWidth = (w: number) => {
     setWidth(w)
@@ -114,7 +115,7 @@ function Editor({session}: {session: Session}) {
     }
     post({type:'place', content})
   }
-  function chooseImage() {
+  function chooseImage(action: 'insert' | 'replace') {
     if (placing) place(null)
     const input = document.createElement('input')
     input.type = 'file'
@@ -122,10 +123,13 @@ function Editor({session}: {session: Session}) {
     const request = ++fileRequest.current
     input.onchange = async () => {
       const image = await readImage(input.files?.[0], notify)
-      if (image && request === fileRequest.current) place(image)
+      if (!image || request !== fileRequest.current) return
+      if (action === 'insert') place(image)
+      else commit({kind:'image', src:image.src, name:image.name})
     }
     input.click()
   }
+  const replaceImage = () => chooseImage('replace')
   function removeEdit(id: string) {
     const {edits} = latest.current
     const insertion = edits.find(e => e.id === id && e.change.kind === 'insert')
@@ -299,6 +303,11 @@ function Editor({session}: {session: Session}) {
     }
     function shortcut(e: KeyboardEvent) {
       if (menuOpen) return
+      if (editing && target && !typing && !placing && isDeleteShortcut(e)) {
+        e.preventDefault()
+        post({type:'delete'})
+        return
+      }
       if ((e.target as HTMLElement)?.matches('input,textarea,select,[contenteditable]')) return
       if (e.key === 'Escape') {
         place(null)
@@ -323,7 +332,7 @@ function Editor({session}: {session: Session}) {
     }
   })
 
-  const count = draft.edits.length
+  const count = edits.length
   const cleanUrl = new URL(session.targetUrl).origin + route
   return <section className="studio">
     <header className="toolbar">
@@ -336,7 +345,7 @@ function Editor({session}: {session: Session}) {
         <Tool label="Preview" icon={Eye} showLabel selected={!edit} click={() => setEdit(false)}/>
       </nav>
       <HStack gap={1} hAlign="end" vAlign="center" className="actions">
-        <Tool label="Undo" icon={Undo2} click={undo} disabled={!count || locked}/>
+        <Tool label="Undo" icon={Undo2} click={undo} disabled={!draft.edits.length || locked}/>
         <Tool label="Redo" icon={Redo2} click={redo} disabled={!draft.redo.length || locked}/>
         <Tool label="Changes" icon={HistoryIcon} selected={showPanel === 'history'}
           click={() => { setEdit(true); setPanel(showPanel === 'history' ? null : 'history') }} disabled={locked}/>
@@ -351,7 +360,7 @@ function Editor({session}: {session: Session}) {
       <section className="canvas">
         <header className="framebar">
           {placing ? <HStack gap={1} vAlign="center" className="placing">
-            <strong role="status">Click to place {placing === 'text' ? 'text' : 'image'}</strong>
+            <strong role="status">{placing === 'line' ? 'Drag to draw a line' : 'Click to place ' + placing}</strong>
             <Tool label="Cancel placement" icon={X} click={() => place(null)}/>
           </HStack> : <HStack gap={1} vAlign="center" className="address">
             <Tool label="Refresh page" icon={RotateCw} click={() => navigate(route)}/>
@@ -380,10 +389,11 @@ function Editor({session}: {session: Session}) {
         </header>
         <section ref={stage} className="stage">
           <section className="artboard" style={{width: width * scale, height: height * scale}}>
-            <ContextMenu label="Layer order" isDisabled={!editing} onOpenChange={setMenuOpen}
+            <ContextMenu label={target?.tag === 'img' ? 'Image actions' : 'Layer order'} isDisabled={!editing} onOpenChange={setMenuOpen}
               menuWidth="12rem" items={[
                 {label:'Send to front', icon:<BringToFront size={16}/>, onClick:() => commit({kind:'layer',direction:'front'})},
                 {label:'Send to back', icon:<SendToBack size={16}/>, onClick:() => commit({kind:'layer',direction:'back'})},
+                ...(target?.tag === 'img' ? [{label:'Replace image', icon:<ImageUp size={16}/>, onClick:replaceImage}] : []),
               ]}>
               <iframe title="Website preview" src={src} ref={frame}
                 onLoad={() => { setConnected(false); setTyping(false); post({type:'ping'}) }}
@@ -393,8 +403,11 @@ function Editor({session}: {session: Session}) {
         </section>
         <footer>
           <small className="hint">{!edit ? 'Interact with your website' :
+            placing === 'line' ? 'Shift to snap · Esc to cancel' :
             placing ? 'Enter to center · Esc to cancel' :
+            target?.tag === 'span' && target.selector.startsWith('#visual-edit-') ? 'Double-click to add a point · Click a dot to curve' :
             target?.tag === 'img' ? 'Drag edges to resize the frame · Drag corners to scale' :
+            target?.isTextBox ? 'Bottom corners scale text · Sides adjust width' :
             free ? 'Drag to position freely' : 'Double-click text to edit · Alt-drag to move freely'}</small>
           {editing && <nav className="palette" aria-label="Editing tools">
             <Tool label="Select" icon={MousePointer2} selected={!free && !placing} click={() => { place(null); setFree(false) }}/>
@@ -402,7 +415,9 @@ function Editor({session}: {session: Session}) {
             <Tool label="Add text" icon={Type} showLabel selected={placing === 'text'} disabled={!connected}
               click={() => place(placing === 'text' ? null : {kind:'text', text:'Your text'})}/>
             <Tool label="Add image" icon={ImagePlus} showLabel selected={placing === 'image'} disabled={!connected}
-              click={() => { if (placing === 'image') place(null); else chooseImage() }}/>
+              click={() => { if (placing === 'image') place(null); else chooseImage('insert') }}/>
+            <Tool label="Draw line" icon={Slash} showLabel selected={placing === 'line'} disabled={!connected}
+              click={() => place(placing === 'line' ? null : {kind:'line', angle:0, thickness:3, color:'#141513'})}/>
             <Tool label="Properties" icon={PanelRight} selected={showPanel === 'inspector'}
               click={() => setPanel(panel === 'inspector' ? null : 'inspector')}/>
           </nav>}
@@ -419,7 +434,7 @@ function Editor({session}: {session: Session}) {
           <h2>{panel === 'history' ? 'Changes (' + count + ')' : 'Properties'}</h2>
           <IconButton icon={<X size={15}/>} label="Close panel" size="sm" variant="ghost" onClick={() => setPanel(null)}/>
         </header>
-        {panel === 'history' ? <History edits={draft.edits} visit={visit}
+        {panel === 'history' ? <History edits={edits} visit={visit}
           remove={removeEdit}
           discard={() => { if (confirm('Discard all draft changes?')) update({edits:[],redo:[]}) }}/>
           : target ? <Inspector key={target.route + target.selector} {...{target, commit, scope, setScope, device}}
@@ -427,7 +442,7 @@ function Editor({session}: {session: Session}) {
               setDeviceOnly(value !== 'adaptive')
               if (value !== 'adaptive' && activeDevice !== value) chooseWidth(devices[value].width)
             }}
-            report={notify} edits={draft.edits} selectParent={() => post({type:'parent'})}
+            replaceImage={replaceImage} edits={draft.edits} selectParent={() => post({type:'parent'})}
             reset={() => update({edits: draft.edits.filter(e => e.target.route !== target.route || e.target.selector !== target.selector), redo:[]})}/>
           : <section className="empty"><MousePointerClick size={24}/><p>Select an element on the page to edit it.</p>
             <Note label="Add page note" save={pageNote}/></section>}

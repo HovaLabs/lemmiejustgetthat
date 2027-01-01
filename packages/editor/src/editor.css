@@ -97,6 +97,7 @@ body {overflow:hidden}
   padding:0 var(--edge) var(--edge);
 }
 .canvas {
+  container-type:inline-size;
   min-width:0;
   min-height:0;
   flex:1;
@@ -120,7 +121,7 @@ body {overflow:hidden}
 .placing strong {background:var(--lime);border-radius:var(--pill);padding:.3rem .75rem;overflow:hidden;text-overflow:ellipsis}
 .address a {text-decoration:none;gap:var(--spacing-1);border-radius:var(--pill)}
 .address a:hover b {text-decoration:underline;text-underline-offset:.2em}
-.address b, .selection p:not(.notice), .history p, .history strong {
+.address b, .selection p:not(.notice,.line-help), .history p, .history strong {
   display:block;
   white-space:nowrap;
   overflow:hidden;
@@ -225,17 +226,16 @@ details[open] summary::after {transform:rotate(45deg)}
 .color input[type=color] {position:absolute;left:.5rem;bottom:.45rem;width:1.4rem;height:1.4rem;cursor:pointer;border:0;padding:0;border-radius:50%}
 .color input::-webkit-color-swatch-wrapper {padding:0}
 .color input::-webkit-color-swatch {border:1px solid var(--line);border-radius:50%}
-.studio .upload {position:relative;flex-direction:row;background:var(--orchid);cursor:pointer;color:var(--ink);font-size:.875rem;font-weight:500}
+.studio .upload {background:var(--orchid);color:var(--ink);font-weight:500}
 .studio .upload:hover {background:color-mix(in srgb,var(--orchid) 88%,var(--ink))}
-.upload input {position:absolute;inset:0;opacity:0;cursor:pointer}
-.upload:focus-within {outline:2px solid var(--ink);outline-offset:2px}
 .reset {display:grid;padding-top:var(--spacing-1)}
 .reset button, .history > button, .handoff button {background:var(--paper);min-height:2.25rem}
 .history {display:grid;gap:var(--spacing-2);grid-template-columns:minmax(0,1fr)}
 .history > p {padding:0 var(--spacing-2)}
 .history article {min-width:0;background:var(--paper);border-radius:var(--radius-container);padding:var(--spacing-1-5)}
 .history article button {text-align:left;min-width:0;padding:var(--spacing-2);border-radius:var(--round);transition:background-color .15s}
-.history article button:hover {background:var(--well)}
+.history article button:hover:not(:disabled) {background:var(--well)}
+.history article button:disabled {opacity:1}
 .history article button:first-child {flex:1}
 .history p {margin:.15rem 0 .3rem}
 .empty {text-align:center;place-items:center;padding-block:var(--spacing-8);color:var(--sub)}
@@ -267,9 +267,11 @@ details[open] summary::after {transform:rotate(45deg)}
 @media(max-width:70rem) {
   .save {display:none}
 }
-@media(max-width:59rem) {
+@container (max-width:40rem) {
   .palette .tool b {display:none}
   .palette .tool:has(b) {padding:0}
+}
+@media(max-width:59rem) {
   .studio {--edge:var(--spacing-3)}
 }
 @media(max-width:47rem) {
@@ -293,8 +295,11 @@ details[open] summary::after {transform:rotate(45deg)}
 @media(max-width:26rem) {
   .brand img {height:2.125rem}
 }
+@container (max-width:25rem) {
+  .dimension {display:none}
+}
 @media(max-width:24rem) {
-  .dimension,.apply svg,.address b {display:none}
+  .apply svg,.address b {display:none}
   .studio {--edge:var(--spacing-2)}
 }
 @media(max-height:34rem) {

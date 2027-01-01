@@ -1,4 +1,5 @@
 import type { Target } from '../protocol'
+import { pathLength } from './line'
 
 export function route() {
   return location.pathname + location.search + location.hash
@@ -41,6 +42,16 @@ export function textNode(node: Element): Text | null {
   const children = [...node.childNodes].filter((child): child is Text =>
     child instanceof Text && (child.data.trim().length > 0 || node.childNodes.length === 1))
   return children.length === 1 ? children[0] : null
+}
+
+// Headings and paragraphs may contain several runs of formatted text. Keep
+// structural containers on the regular box handles even if they contain copy.
+export function isTextBox(node: Element) {
+  if (!(node instanceof HTMLElement)) return false
+  if (node.matches('p,h1,h2,h3,h4,h5,h6,blockquote,figcaption,span,em,strong,small,label')) {
+    return !!node.textContent || !!textNode(node)
+  }
+  return !node.matches('article,section,header,footer,main,aside,nav,form,button') && !!textNode(node)
 }
 
 const styleKeys = [
@@ -109,6 +120,8 @@ export function inspect(node: Element): Target {
     selector: selector(node), tag: node.localName, route: route(),
     text: text ? text.data : ((node as HTMLElement).innerText || '').trim().slice(0, 180),
     canEditText: !!text,
+    isTextBox: isTextBox(node),
+    pathLength: pathLength(node),
     attributes: describe(node),
     box: { x, y, width, height },
     styles: css(node, styleKeys),

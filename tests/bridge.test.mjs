@@ -190,7 +190,7 @@ test('an added layer follows a scrolled panel, moves freely, resizes and leaves 
   await page.waitForFunction(() => state.edits.length === 2)
   assert.equal((await edits())[1].change.styles.translate, '26px 14px')
   await frame.waitForFunction(() => getComputedStyle(document.querySelector('#panel p[id]')).translate === '26px 14px')
-  await drag(frame.locator('visual-edit-overlay [data-handle="se"]'), 10, 24)
+  await drag(frame.locator('visual-edit-overlay [data-handle="e"]'), 10, 24)
   await page.waitForFunction(() => state.edits.length === 3)
   assert.equal((await edits())[2].change.styles.width, '250px')
   await frame.waitForFunction(() => document.querySelector('#panel p[id]').offsetWidth === 250)

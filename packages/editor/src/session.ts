@@ -1,4 +1,5 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useMemo, useRef, useState} from 'react'
+import type {Edit} from '../../protocol'
 import type {Draft, Session, Update} from '../../session'
 
 const key = 'visual-edit-token'
@@ -21,9 +22,20 @@ export async function request<T>(name: string, body?: unknown): Promise<T> {
   return data
 }
 
+// Keep cancelled additions in undo history, but don't preview or submit them
+// (including their uploaded assets). Device-only deletions still need the layer.
+function effectiveEdits(edits: Edit[]) {
+  const key = ({target}: Edit) => target.route + '\0' + target.selector
+  const removed = new Set(edits.filter(e => e.change.kind === 'delete' && e.device === 'adaptive').map(key))
+  if (!removed.size) return edits
+  const cancelled = new Set(edits.filter(e => e.change.kind === 'insert' && removed.has(key(e))).map(key))
+  return cancelled.size ? edits.filter(e => !cancelled.has(key(e))) : edits
+}
+
 export function useSession(initial: Session, notify: (message: string) => void) {
   const [state, setState] = useState<Update>(initial)
   const [draft, setDraft] = useState(initial.draft)
+  const edits = useMemo(() => effectiveEdits(draft.edits), [draft.edits])
   const [saving, setSaving] = useState(false)
   const [unsaved, setUnsaved] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -97,7 +109,9 @@ export function useSession(initial: Session, notify: (message: string) => void) 
     setBusy(true)
     try {
       await queue.current
-      const result = await request<Session>(action, action === 'apply' ? {edits: latest.current.edits} : {id: state.id})
+      const current = effectiveEdits(latest.current.edits)
+      if (action === 'apply' && !current.length) return
+      const result = await request<Session>(action, action === 'apply' ? {edits: current} : {id: state.id})
       if (result.id && result.id === completed.current) return
       latest.current = result.draft
       setDraft(result.draft)
@@ -110,5 +124,5 @@ export function useSession(initial: Session, notify: (message: string) => void) 
       setBusy(false)
     }
   }
-  return {state, draft, version, locked, busy, saving, unsaved, online, update, submit, latest}
+  return {state, draft, edits, version, locked, busy, saving, unsaved, online, update, submit, latest}
 }

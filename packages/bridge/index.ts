@@ -1,6 +1,8 @@
-import type { Change, FromBridge, InsertContent, Target, ToBridge } from '../protocol'
+import type { Change, Edit, FromBridge, InsertContent, Target, ToBridge } from '../protocol'
+import { isDeleteShortcut } from '../shortcuts'
 import { beginGesture, offset } from './gesture'
-import { insertEdit, placement } from './insert'
+import { insertEdit, insertLine, isLine, placement } from './insert'
+import { addPoint, snapEnd, type Point } from './line'
 import { overlay } from './overlay'
 import { preview, type Editable } from './preview'
 import { inspect, resetPaths, route, textNode } from './target'
@@ -19,6 +21,7 @@ function connect(origin: string) {
   let selected: Editable | null = null
   let hovered: Editable | null = null
   let placing: InsertContent | null = null
+  let drawing: { id: number; start: Point } | undefined
   let pendingInsert: Target | null = null
   let gesture: ReturnType<typeof beginGesture> | undefined
   let inline: { editor: HTMLElement; finish: (cancel: boolean) => void } | undefined
@@ -55,24 +58,43 @@ function connect(origin: string) {
     ui.draw(selected, hovered)
   }
 
+  function deleteSelection() {
+    if (!state.editing || inline || placing || gesture) return
+    checkPage()
+    if (!selected || selected === document.body || !document.body.contains(selected)) return
+    commit(inspect(selected), {kind: 'delete'})
+    hovered = null
+    choose(null)
+  }
+
+  function setPlacement(content: InsertContent | null) {
+    if (drawing && ui.host.hasPointerCapture(drawing.id)) ui.host.releasePointerCapture(drawing.id)
+    drawing = undefined
+    placing = content
+    ui.sample(content)
+  }
   function cancelPlacement() {
-    if (!placing) return
-    placing = null
-    ui.sample(null)
-    post({type: 'cancel-place'})
+    if (placing) {
+      setPlacement(null)
+      post({type: 'cancel-place'})
+    }
+  }
+  function finishPlacement(edit: Edit) {
+    pendingInsert = edit.target
+    setPlacement(null)
+    post({type: 'edit', edit})
   }
   function placeAt(x: number, y: number) {
-    if (!placing || !state.editing) return
-    const edit = insertEdit(placing, placement(placing, x, y))
-    pendingInsert = edit.target
-    placing = null
-    ui.sample(null)
-    post({type: 'edit', edit})
+    if (!placing || !state.editing || drawing) return
+    if (placing.kind === 'line') {
+      const half = Math.min(80, innerWidth / 4)
+      finishPlacement(insertLine(placing, {x:x - half, y}, {x:x + half, y}))
+    } else finishPlacement(insertEdit(placing, placement(placing, x, y)))
   }
 
   function sync(force = false) {
     if (inline || gesture) return
-    const result = draft.update(state.edits, force)
+    const result = draft.update(state.edits, force, state.editing)
     if (result) {
       observer.takeRecords()
       domChanged = false
@@ -95,9 +117,10 @@ function connect(origin: string) {
           if (node instanceof HTMLParagraphElement) editCopy(node)
         }
       } else if (selected) {
-        if (!selected.isConnected) selected = null
+        if (!selected.isConnected || draft.isDeleted(selected)) selected = null
         report()
       }
+      if (hovered && draft.isDeleted(hovered)) hovered = null
     }
     draw()
   }
@@ -126,8 +149,7 @@ function connect(origin: string) {
     } else if (message.type === 'place' && state.editing) {
       inline?.finish(false)
       endGesture(true)
-      placing = message.content
-      ui.sample(placing)
+      setPlacement(message.content)
       if (placing) {
         hovered = null
         choose(null)
@@ -160,12 +182,15 @@ function connect(origin: string) {
       if (selected?.parentElement && selected.parentElement !== document.body) choose(selected.parentElement)
     } else if (message.type === 'deselect') {
       choose(null)
+    } else if (message.type === 'delete') {
+      deleteSelection()
     }
   })
 
   // Edit only the direct text run in a temporary inline span. Restore the same
   // Text object before posting the edit so existing listeners and bindings survive.
   function editCopy(node: Editable) {
+    if (isLine(node)) return
     const run = textNode(node)
     if (!run) return warn('Select a single text run to edit copy, or leave an AI note.')
     const target = inspect(node)
@@ -252,7 +277,10 @@ function connect(origin: string) {
     if (placing) {
       block(event)
       window.focus()
-      placeAt(event.clientX, event.clientY)
+      if (placing.kind === 'line') {
+        drawing = {id:event.pointerId, start:{x:event.clientX, y:event.clientY}}
+        ui.host.setPointerCapture(event.pointerId)
+      } else placeAt(event.clientX, event.clientY)
       return
     }
     inline?.finish(false)
@@ -265,6 +293,11 @@ function connect(origin: string) {
     // focus transfer from the inspector. Keep canvas shortcuts on this frame.
     if (node && !document.hasFocus()) window.focus()
     clearTimeout(selectionTimer)
+    if (node && isLine(node)) {
+      const index = (event.composedPath()[0] as HTMLElement).dataset.point
+      ui.focusPoint(index === undefined ? -1 : Number(index))
+      if (fromOverlay) draw()
+    }
     if (!fromOverlay) {
       if (selected !== node) state = { ...state, device: 'adaptive', scope: 'instance' }
       selected = node
@@ -283,7 +316,10 @@ function connect(origin: string) {
   window.addEventListener('pointermove', event => {
     if (!state.editing || inline) return
     if (placing) {
-      ui.ghost(placement(placing, event.clientX, event.clientY).box)
+      if (placing.kind === 'line') {
+        block(event)
+        if (drawing?.id === event.pointerId) ui.stroke(drawing.start, snapEnd(drawing.start, event, event.shiftKey))
+      } else ui.ghost(placement(placing, event.clientX, event.clientY).box)
       return
     } else if (gesture) {
       gesture.move(event, state.free)
@@ -302,19 +338,37 @@ function connect(origin: string) {
   }, true)
   for (const type of ['pointerup', 'pointercancel'] as const) {
     window.addEventListener(type, event => {
+      if (drawing?.id === event.pointerId && placing?.kind === 'line') {
+        block(event)
+        if (type === 'pointercancel') return cancelPlacement()
+        const {start} = drawing
+        const end = snapEnd(start, event, event.shiftKey)
+        if (Math.hypot(end.x - start.x, end.y - start.y) < 3) return setPlacement(placing)
+        finishPlacement(insertLine(placing, start, end))
+        return
+      }
       if (gesture?.id !== event.pointerId) return
       block(event)
       endGesture(type === 'pointercancel')
     }, true)
   }
-  window.addEventListener('blur', () => endGesture(true))
+  window.addEventListener('blur', () => {
+    if (drawing) cancelPlacement()
+    endGesture(true)
+  })
   for (const type of ['click', 'auxclick', 'dblclick', 'dragstart', 'submit', 'mousedown', 'mouseup'] as const) {
     window.addEventListener(type, event => {
       if (!state.editing || event.target === ui.host || insideEditor(event)) return
       block(event)
-      if (type === 'dblclick' && selected) {
+      if (type === 'dblclick' && selected && event instanceof MouseEvent) {
         report()
-        editCopy(selected)
+        if (isLine(selected)) {
+          const split = addPoint(selected, event)
+          if (split) {
+            ui.focusPoint(split.index)
+            commit(inspect(selected), split.change)
+          }
+        } else editCopy(selected)
       }
     }, true)
   }
@@ -335,7 +389,10 @@ function connect(origin: string) {
       }
       return
     }
-    if (selected && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+    if (selected && isDeleteShortcut(event)) {
+      block(event)
+      deleteSelection()
+    } else if (selected && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
       block(event)
       const box = selected.getBoundingClientRect()
       openMenu(selected, box.left + box.width / 2, box.top + box.height / 2)

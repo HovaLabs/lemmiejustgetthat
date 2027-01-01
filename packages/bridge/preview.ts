@@ -1,6 +1,7 @@
-import type { Edit, Target } from '../protocol'
+import type { Edit, LinePath, Target } from '../protocol'
 import { breakpoint } from '../resize'
 import { createLayer, isLayer } from './insert'
+import { maxLineLength, renderStroke } from './line'
 import { rememberOrder, route, textNode } from './target'
 
 export type Editable = HTMLElement | SVGElement
@@ -94,6 +95,8 @@ export function preview() {
   const undo: (() => void)[] = []
   const nodes = new Map<string, Editable>()
   const missing = new Set<string>()
+  const deleted = new Set<Editable>()
+  const lines = new Map<Editable, {drawnAt: number; shape?: LinePath}>()
   let active: Edit[] = []
   let context = ''
 
@@ -101,18 +104,33 @@ export function preview() {
     while (undo.length) undo.pop()!()
     nodes.clear()
     missing.clear()
+    deleted.clear()
+    lines.clear()
+  }
+
+  function fitLines(editing: boolean) {
+    for (const [node, {drawnAt, shape}] of lines) {
+      node.style.setProperty('max-width', innerWidth < drawnAt ? maxLineLength(node, shape) : 'none', 'important')
+      renderStroke(node, shape, editing)
+    }
+  }
+
+  function isDeleted(node: Element) {
+    for (const root of deleted) if (root.contains(node)) return true
+    return false
   }
 
   return {
     reset,
+    isDeleted,
     find(target: Target) {
       const node = nodes.get(target.selector) || find(target.selector)
-      return node && target.route === route() && matches(node, target) ? node : null
+      return node && target.route === route() && matches(node, target) && !isDeleted(node) ? node : null
     },
     isStale() {
       return missing.size > 0 || [...nodes.values()].some(node => !node.isConnected)
     },
-    update(edits: Edit[], force = false) {
+    update(edits: Edit[], force = false, editing = true) {
       const page = route()
       const device = breakpoint(innerWidth)
       const relevant = edits.filter(edit => edit.target.route === page)
@@ -121,6 +139,7 @@ export function preview() {
       const next = [...relevant.filter(edit => edit.device === 'adaptive'), ...relevant.filter(edit => edit.device === device)]
       if (!force && context === page + ':' + device && active.length === next.length &&
           next.every((edit, i) => active[i].id === edit.id && JSON.stringify(active[i].change) === JSON.stringify(edit.change))) {
+        fitLines(editing)
         return
       }
       context = page + ':' + device
@@ -153,6 +172,7 @@ export function preview() {
             undo.push(styles(container, {position:'relative'}))
           }
           container.append(node)
+          if (change.content.kind === 'line') lines.set(node, {drawnAt:viewport.width})
           nodes.set(target.selector, node)
           editedCopy.add(node)
           undo.push(() => node.remove())
@@ -163,7 +183,11 @@ export function preview() {
           missing.add(id)
           continue
         }
-        if (change.kind === 'style') {
+        if (change.kind === 'delete' && node !== document.body && document.body.contains(node)) {
+          deleted.add(node)
+        } else if (change.kind === 'path' && lines.has(node)) {
+          lines.get(node)!.shape = change
+        } else if (change.kind === 'style') {
           undo.push(styles(node, change.styles))
         } else if (change.kind === 'layer' && node.parentElement) {
           undo.push(layer(node, change.direction))
@@ -203,7 +227,11 @@ export function preview() {
           missing.add(id)
         }
       }
-      return { notes, missing: missing.size }
+      fitLines(editing)
+      // Keep framework-owned nodes and their listeners intact. Apply last so
+      // an earlier device-specific display override can't undo a deletion.
+      for (const node of deleted) undo.push(styles(node, {display:'none'}))
+      return { notes: notes.filter(({node}) => !isDeleted(node)), missing: missing.size }
     }
   }
 }

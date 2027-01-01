@@ -13,6 +13,8 @@ export interface Target {
   siblings?: string[]
   source?: string
   canEditText: boolean
+  isTextBox?: boolean
+  pathLength?: number // length along the curved stroke, in CSS pixels
 }
 export interface Edit {
   id: string
@@ -25,17 +27,31 @@ export interface Edit {
 export type InsertContent =
   | { kind: 'text'; text: string }
   | { kind: 'image'; src: string; name: string; width: number; height: number }
+  | { kind: 'line'; angle: number; thickness: number; color: string }
 export interface Insertion {
   kind: 'insert'
   content: InsertContent
   container: Target
-  x: number // left and top as fractions of the original container
+  x: number // left and top (midpoint for lines) as fractions of the original container
   y: number
   scroll?: { left: number; top: number } // scroll inside the container, in CSS pixels
-  width: number // initial CSS pixels, capped to fit the preview
+  width: number // initial CSS pixels, or line length
+}
+export interface PathPoint {
+  x: number
+  y: number
+  in?: {x: number; y: number} // cubic control offsets from this point
+  out?: {x: number; y: number}
+}
+export interface LinePath {
+  kind: 'path'
+  width: number // reference width for the line's centered, unrotated coordinate system
+  points: PathPoint[]
 }
 export type Change =
   | Insertion
+  | LinePath
+  | { kind: 'delete' }
   | { kind: 'style'; styles: Record<string, string> } // CSS kebab-case
   | { kind: 'text'; text: string }
   | { kind: 'image'; src: string; name: string } // data URL
@@ -47,7 +63,7 @@ export type ToBridge =
   | { type: 'place-center' }
   | { type: 'select'; target: Target }
   | { type: 'sync'; edits: Edit[]; editing: boolean; free: boolean; scope: Scope; device: Device }
-  | { type: 'parent' | 'deselect' | 'ping' | 'flush' }
+  | { type: 'parent' | 'deselect' | 'delete' | 'ping' | 'flush' }
 export type FromBridge =
   | { type: 'cancel-place' }
   | { type: 'ready'; route: string }

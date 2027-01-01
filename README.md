@@ -16,7 +16,7 @@
 
 **Lemmie Just Get That** is a local visual editor for new and existing websites. Move a button, rewrite a headline or resize an image right in your browser. Click **Apply to AI** and your coding agent updates the original components and checks the layout across screen sizes.
 
-![In the visual editor, a user resizes the computer image, changes “website” to “canvas,” checks the mobile layout and clicks Apply to AI.](docs/images/editor-demo.gif)
+![A user resizes a computer image, changes “website” to “canvas,” checks the mobile layout, draws a curved underline and clicks Apply to AI.](docs/images/editor-demo.gif)
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -83,7 +83,12 @@ Stop the main demo with `npm run visual-edit -- stop --cwd examples/website`.
 | What you want to do | How to do it |
 | --- | --- |
 | Edit copy or add content | Double-click text, or choose **Add text** or **Add image** in the bottom toolbar and click to place the new item. |
+| Draw a line | Choose **Draw line** and drag across the page. Hold Shift to snap to 45° increments. Drag either endpoint to adjust the line, or set its length, thickness, color and opacity in **Properties**. |
+| Shape a curve | Double-click anywhere on a line or curve to add a point. Drag a round dot to move it. Click any dot to reveal its square curve handles. Drag a handle to bend the line, or hold Option or Alt to adjust one side independently. |
+| Resize text | Drag either bottom corner to scale the type. Drag the left or right handle to change the box width and rewrap the text at the same font size. |
 | Move and layer elements | Drag to reorder. Hold Alt or Option to move freely. Right-click for **Send to front** or **Send to back**. |
+| Replace an image | Right-click the image and choose **Replace image**, or use the same button in **Properties**. |
+| Delete an element | Select it and press **Delete** or **Backspace**. Use **Undo** to bring it back. |
 | Resize a photo | Drag a corner to scale the frame or an edge to change one dimension. The image keeps its proportions. Adjust **Crop X** and **Crop Y** or choose **Contain**. |
 | Refine the design | Use **Properties** for typography, colors, borders, shadows, spacing and layout. Choose **Add note** to pin an instruction to a specific element. |
 | Limit a change | Start with **This instance**, or request matching elements on the page or across the app. Choose **Mobile only**, **Tablet only** or **Desktop only** for a device-specific edit. |
@@ -96,9 +101,9 @@ The preview follows your browser width. **Tablet** starts at 768px and **Desktop
 
 - Use the arrow keys to nudge a selection. Hold Shift for larger steps.
 - While placing an item, press Enter to center it or Escape to cancel. While editing text, press Enter to finish or Shift+Enter for a new line.
-- New text boxes and images move freely. Use **Properties** to style or remove them.
+- New text boxes, images and lines move freely. Use **Properties** to style or remove them.
 - Shift-drag an image corner to change both frame dimensions independently. **Add image** and **Replace image** accept PNG, JPEG, GIF, WebP and AVIF files up to 5 MB each.
-- Press Shift+F10 with the canvas focused to open the selected element's layer menu.
+- Press Shift+F10 with the canvas focused to open the selected element's context menu.
 
 </details>
 

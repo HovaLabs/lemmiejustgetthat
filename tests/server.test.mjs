@@ -130,6 +130,12 @@ test('insertions validate their placement and content and export images only in 
       change:{kind:'insert', content, container, x:0, y:1, width:160}}
   }
   const text = insert('p', {kind:'text', text:'Caption <&> \nline two'})
+  const line = {kind:'line', angle:-45, thickness:3, color:'#141513'}
+  for (const patch of [{angle:'90deg'}, {thickness:0}, {color:'url(example.png)'}]) {
+    const invalid = insert('span', {...line, ...patch})
+    assert.equal((await api('/api/draft',{edits:[invalid]})).status, 400)
+  }
+  assert.equal((await api('/api/draft',{edits:[insert('span', line)]})).status, 200)
   const image = insert('img', {kind:'image', name:'../photo.png', width:200, height:100,
     src:'data:image/png;base64,aGVsbG8='})
   const {content} = image.change
@@ -155,6 +161,41 @@ test('insertions validate their placement and content and export images only in 
   assert.deepEqual(batch.edits, [text,{...image, change:{...image.change,content:{...content,src}}}])
   await invoke('complete','--id',batch.id)
   assert.deepEqual(await invoke('changes','--id',batch.id), batch)
+})
+
+test('line paths require a matching insertion and finite anchors and handles in replay order', async t => {
+  const {cwd, invoke} = await workspace(t)
+  await writeFile(join(cwd,'index.html'), '<section id="hero"></section>')
+  const api = client(await invoke('start','--port','0'))
+  const id = randomUUID()
+  const target = {tag:'span', selector:'#visual-edit-' + id, route:'/'}
+  const container = {tag:'section', selector:'#hero', route:'/', attributes:{id:'hero'}}
+  const line = {...edit, id, target, change:{kind:'insert', container, x:.5, y:.5, width:160,
+    content:{kind:'line', angle:0, thickness:3, color:'#141513'}}}
+  const start = {x:-80, y:0, out:{x:20, y:-10}}
+  const end = {x:80, y:0, in:{x:-30, y:10}}
+  const path = {...edit, id:randomUUID(), target, change:{kind:'path', width:160, points:[start, {x:0,y:15}, end]}}
+  for (const width of [undefined, 0, -1, '160', Infinity]) {
+    const invalid = {...path, change:{...path.change, width}}
+    assert.equal((await api('/api/draft', {edits:[line, invalid]})).status, 400)
+  }
+  for (const points of [null, [start], [start, null], [start, {x:0}], [start, {...end, y:'0'}],
+    [start, {...end, in:null}], [{...start, out:{x:5, y:Infinity}}, end]]) {
+    const invalid = {...path, change:{...path.change, points}}
+    assert.equal((await api('/api/draft', {edits:[line], redo:[invalid]})).status, 400)
+  }
+  for (const patch of [{tag:'p'}, {selector:'#hero'}, {selector:'#visual-edit-' + randomUUID()}, {route:'/other'}]) {
+    const invalid = {...path, target:{...target, ...patch}}
+    assert.equal((await api('/api/draft', {edits:[line, invalid]})).status, 400)
+  }
+  assert.equal((await api('/api/draft', {edits:[path], redo:[line]})).status, 400)
+  const undone = {edits:[], redo:[path, line]}
+  assert.equal((await api('/api/draft', undone)).status, 200)
+  assert.deepEqual((await (await api('/api/session')).json()).draft, undone)
+  const saved = {edits:[line, path], redo:[]}
+  const pending = await (await api('/api/apply', saved)).json()
+  assert.deepEqual(pending.draft, saved)
+  assert.deepEqual((await invoke('wait','--id',pending.id)).edits, saved.edits)
 })
 
 test('monorepo discovery refuses ambiguities and unsafe upstream targets', async t => {

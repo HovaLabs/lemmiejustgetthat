@@ -3,8 +3,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { CornerLeftUp, ImageUp, MessageSquarePlus, RotateCcw, Trash2 } from 'lucide-react'
 import type { Change, Device, Edit, Scope, Target } from '../../protocol'
-import { resizeBox } from '../../resize'
-import { imageTypes, readImage } from './images'
+import { resizeBox, resizeTextBox } from '../../resize'
 
 type Commit = (change: Change) => void
 type Properties = {
@@ -13,7 +12,7 @@ type Properties = {
   commit: Commit
   reset: () => void
   selectParent: () => void
-  report: (message: string) => void
+  replaceImage: () => void
   scope: Scope
   setScope: (scope: Scope) => void
   device: Device
@@ -97,18 +96,11 @@ function ColorField({label, color, save}: {label: string, color: string, save: (
   </section>
 }
 
-function ImageControl({target, commit, report}: Pick<Properties, 'target' | 'commit' | 'report'>) {
+function ImageControl({target, commit, replaceImage}: Pick<Properties, 'target' | 'commit' | 'replaceImage'>) {
   const position = target.styles['object-position']?.split(' ') ?? []
   const style = (styles: Record<string, string>) => commit({kind: 'style', styles})
-  async function upload(file?: File) {
-    const image = await readImage(file, report)
-    if (image) commit({kind: 'image', src: image.src, name: image.name})
-  }
   return <Group label="Image">
-    <label className="upload"><ImageUp size={16}/> Replace image
-      <input type="file" accept={imageTypes}
-        onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} />
-    </label>
+    <button type="button" className="upload" onClick={replaceImage}><ImageUp size={16}/> Replace image</button>
     <Select label="Image fit" value={target.styles['object-fit'] || 'fill'}
       values={{cover:'Crop to fill', contain:'Contain', fill:'Stretch', none:'Original size', 'scale-down':'Scale down'}}
       onChange={value => style({'object-fit': value})}/>
@@ -121,7 +113,7 @@ function ImageControl({target, commit, report}: Pick<Properties, 'target' | 'com
   </Group>
 }
 
-export function Inspector({target, edits, commit, reset, selectParent, report, scope, setScope, device, setDevice}: Properties) {
+export function Inspector({target, edits, commit, reset, selectParent, replaceImage, scope, setScope, device, setDevice}: Properties) {
   const s = target.styles
   const image = target.tag === 'img'
   const style = (styles: Record<string, string>) => commit({kind:'style', styles})
@@ -129,8 +121,10 @@ export function Inspector({target, edits, commit, reset, selectParent, report, s
     <Field key={prop} label={label} type="number" min={min}
       value={rounded(initial ?? parseFloat(s[prop]))} placeholder="Auto"
       save={n => {
-        if (image && prop === 'width') style(resizeBox(target, +n, target.box.height))
+        if (target.pathLength && prop === 'width') style({width:parseFloat(s.width) * +n / target.pathLength + 'px'})
+        else if (image && prop === 'width') style(resizeBox(target, +n, target.box.height))
         else if (image && prop === 'height') style(resizeBox(target, target.box.width, +n))
+        else if (target.isTextBox && prop === 'width') style(resizeTextBox(target, +n))
         else style({[prop]: n + 'px'})
       }}/>
   const color = (label: string, prop: string) =>
@@ -138,13 +132,17 @@ export function Inspector({target, edits, commit, reset, selectParent, report, s
   const changed = edits.some(edit => matches(edit.target, target))
   const insertion = edits.find(edit => matches(edit.target, target) && edit.change.kind === 'insert')?.change
   const added = insertion?.kind === 'insert'
+  const line = added && insertion.content.kind === 'line'
+  const opacity = <Field label="Opacity (%)" type="number" min={0} max={100} value={rounded(+s.opacity * 100)}
+    save={v => style({opacity: String(+v / 100)})}/>
   return <>
     <section className="selection">
       <HStack hAlign="between" vAlign="center" gap={1}>
-        <strong title={target.selector}>{added ? (image ? 'New image' : 'Text box') : '<' + target.tag + '>'}</strong>
+        <strong title={target.selector}>{line ? 'Line' : added ? (image ? 'New image' : 'Text box') : '<' + target.tag + '>'}</strong>
         <Button label="Select parent" size="sm" variant="ghost" icon={<CornerLeftUp size={14}/>} onClick={selectParent} />
       </HStack>
-      <p title={target.selector}>{target.attributes.alt || target.text || (added && insertion.content.kind === 'image' ? insertion.content.name : target.selector)}</p>
+      {line ? <p className="line-help">Double-click the line to add a point. Click a point, then drag a square handle to bend the line.</p> :
+        <p title={target.selector}>{target.attributes.alt || target.text || (added && insertion.content.kind === 'image' ? insertion.content.name : target.selector)}</p>}
       <Select label="Apply changes to" value={scope} onChange={setScope}
         values={{instance:'This instance', page:'This page', all:'All instances'}}/>
       {scope !== 'instance' && <p className="notice">Preview shows this instance. AI will update matching instances {scope === 'all' ? 'across the app' : 'on this page'}.</p>}
@@ -152,18 +150,25 @@ export function Inspector({target, edits, commit, reset, selectParent, report, s
         values={{adaptive:'Adapt automatically', mobile:'Mobile only', tablet:'Tablet only', desktop:'Desktop only'}} />
       <Note save={text => commit({kind:'note', text})}/>
     </section>
-    {image && <ImageControl {...{target, commit, report}}/>}
+    {image && <ImageControl {...{target, commit, replaceImage}}/>}
     {target.canEditText && <section className="copy">
       <Field type="area" label="Copy" value={target.text} save={text => commit({kind:'text', text})}/>
     </section>}
-    <Group label="Layout">
+    {line ? <Group label="Stroke">
+      <HStack className="pair">
+        {size('Length', 'width', target.pathLength, 1)}
+        {size('Thickness', 'height', undefined, 1)}
+      </HStack>
+      {color('Line color', 'background-color')}
+      {opacity}
+    </Group> : <Group label="Layout">
       <HStack className="pair">{size('Width', 'width', target.box.width)}{size('Height', 'height', target.box.height)}</HStack>
       <HStack className="pair">
         <Button label="Auto width" size="sm" variant="ghost" onClick={() => style({width: 'auto'})}/>
         <Button label="Auto height" size="sm" variant="ghost" onClick={() => style({height: 'auto'})}/>
       </HStack>
-    </Group>
-    {!image && <Group label="Typography">
+    </Group>}
+    {!image && !line && <Group label="Typography">
       {color('Text color', 'color')}
       <Field label="Font family" value={s['font-family'] ?? ''} save={v => style({'font-family': v})}/>
       <HStack className="pair">
@@ -178,12 +183,11 @@ export function Inspector({target, edits, commit, reset, selectParent, report, s
         values={{start:'Start', left:'Left', center:'Center', right:'Right', end:'End', justify:'Justify'}}
         onChange={v => style({'text-align': v})}/>
     </Group>}
-    <Group label="Appearance">
+    {!line && <Group label="Appearance">
       {color('Background', 'background-color')}
       <HStack className="pair">
         {size('Radius', 'border-radius')}
-        <Field label="Opacity (%)" type="number" min={0} max={100} value={rounded(+s.opacity * 100)}
-          save={v => style({opacity: String(+v / 100)})}/>
+        {opacity}
       </HStack>
       {color('Border color', 'border-color')}
       <HStack className="pair">
@@ -193,8 +197,8 @@ export function Inspector({target, edits, commit, reset, selectParent, report, s
           onChange={v => style({'border-style':v})}/>
       </HStack>
       <Field label="Shadow" value={s['box-shadow'] || 'none'} save={v => style({'box-shadow': v})}/>
-    </Group>
-    <Group label="Spacing" collapsed>
+    </Group>}
+    {!line && <Group label="Spacing" collapsed>
       {['padding', 'margin'].map(key => <fieldset key={key}>
         <legend>{key}</legend>
         <section className="sides">
@@ -202,9 +206,9 @@ export function Inspector({target, edits, commit, reset, selectParent, report, s
         </section>
       </fieldset>)}
       {size('Gap', 'gap')}
-    </Group>
+    </Group>}
     <section className="reset">
-      <Button label={added ? (image ? 'Remove image' : 'Remove text box') : 'Reset element'}
+      <Button label={line ? 'Remove line' : added ? (image ? 'Remove image' : 'Remove text box') : 'Reset element'}
         icon={added ? <Trash2 size={14}/> : <RotateCcw size={14}/>} isDisabled={!changed} onClick={reset} size="sm"/>
     </section>
   </>
@@ -233,18 +237,24 @@ export function History({edits, remove, visit, discard}: {
     {!edits.length && <p>Changes will appear here as you edit.</p>}
     {[...edits].reverse().map(edit => {
       const {change, target} = edit
+      const deleted = change.kind === 'delete'
       const summary = change.kind === 'style' ? Object.entries(change.styles).map(([k,v]) => k + ' ' + v).join(', ')
-        : change.kind === 'insert' ? (change.content.kind === 'text' ? 'Add text box' : 'Add image · ' + change.content.name)
+        : deleted ? 'Deleted · ' + (target.attributes.alt || target.text || target.selector)
+        : change.kind === 'insert' ? (change.content.kind === 'line' ? 'Draw line'
+          : change.content.kind === 'text' ? 'Add text box' : 'Add image · ' + change.content.name)
         : change.kind === 'layer' ? 'Send to ' + change.direction
+        : change.kind === 'path' ? 'Shape line · ' + change.points.length + ' points'
         : change.kind === 'move' ? 'Move ' + change.position + ' ' + change.anchor
         : change.kind === 'image' ? change.name : change.text
       return <article key={edit.id}>
-        <button onClick={() => visit(edit)} title={summary}>
+        <button disabled={deleted} onClick={() => visit(edit)} title={summary}>
           <strong>{change.kind === 'note' ? 'AI note' : target.tag} · {target.route}</strong>
           <p>{summary}</p>
           <small>{edit.viewport.width} × {edit.viewport.height} · {edit.device} · {edit.scope}</small>
         </button>
-        <button aria-label="Remove change" title="Remove change" onClick={() => remove(edit.id)}><Trash2 size={15}/></button>
+        {deleted
+          ? <button aria-label="Restore element" title="Restore element" onClick={() => remove(edit.id)}><RotateCcw size={15}/></button>
+          : <button aria-label="Remove change" title="Remove change" onClick={() => remove(edit.id)}><Trash2 size={15}/></button>}
       </article>
     })}
     {edits.length > 0 && <Button label="Discard all changes" size="sm" onClick={discard}/>}

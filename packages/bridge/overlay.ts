@@ -1,4 +1,8 @@
 import type { InsertContent, Target } from '../protocol'
+import { control } from './bezier'
+import { isLine } from './insert'
+import { lineFrame, lineTransform, segment, type Point } from './line'
+import { isTextBox } from './target'
 
 // Draw outside the application root. The shadow tree keeps site styles and editor
 // handles independent, even on pages with broad element selectors and resets.
@@ -12,8 +16,17 @@ export function overlay() {
       [hidden] { display:none!important }
       #box, #hover, #line, #ghost, .pin { position:fixed; pointer-events:none; user-select:none }
       #ghost { outline:2px dashed var(--accent); background:#fff; opacity:.8 }
+      #drawing { position:fixed; inset:0; pointer-events:auto; touch-action:none; cursor:crosshair; overflow:hidden }
+      #stroke { position:absolute; pointer-events:none; border-radius:999px }
       #sample { height:100%; color:var(--accent); background-size:contain; background-repeat:no-repeat; font:500 20px/30px system-ui; overflow:hidden; white-space:nowrap }
       #box { outline:2px solid var(--accent) }
+      #box[data-line] { outline:none }
+      #box[data-line] > .handle, #box:not([data-line]) #points { display:none }
+      #points .handle { cursor:move; z-index:2 }
+      #points .active::after { background:var(--accent); border:1px solid white }
+      #points .control { cursor:crosshair; z-index:1 }
+      #points .control::after { border-radius:1px; width:7px; height:7px; background:#e8c5f8 }
+      #points .arm { position:absolute; height:1px; background:var(--accent); box-shadow:0 0 0 .5px white; transform-origin:left center }
       #hover { outline:1px solid var(--accent); background:#5755eb0b }
       #line { background:#f05b3b; box-shadow:0 0 0 1px white }
       #label, .pin { background:var(--accent); color:white; border-radius:99px; padding:3px 9px; white-space:nowrap }
@@ -21,7 +34,7 @@ export function overlay() {
       #label:active { cursor:grabbing }
       .handle { position:absolute; left:0; top:0; pointer-events:auto; cursor:nwse-resize; touch-action:none; padding:7px; transform:translate(-50%,-50%) }
       .handle::after { content:'';display:block; width:8px;height:8px;background:white;outline:2px solid var(--accent);border-radius:50% }
-      #box:not([data-image]) .edge { display:none }
+      #box:not([data-image]) :is(.n,.s), #box:not([data-image],[data-text]) :is(.w,.e) { display:none }
       .w,.e { top:50%; cursor:ew-resize }
       .n,.s { left:50%; cursor:ns-resize }
       .w::after,.e::after { width:6px; height:16px; border-radius:3px }
@@ -38,24 +51,37 @@ export function overlay() {
         .handle { padding:12px }
         #label { padding:6px }
       }
+      /* On a single line the side grips must leave both corners reachable. */
+      #box[data-text] :is(.w,.e) { height:max(45%,100% - 24px); padding-block:0; display:grid; align-items:center }
+      #box[data-text] :is(.w,.e)::after { height:min(16px,80%) }
     </style>
     <div id="hover" hidden></div>
     <div id="ghost" hidden><div id="sample"></div></div>
     <div id="box" hidden>
       <div id="label" data-handle="move" title="Move · Hold Alt for free movement"></div>
+      <div id="points"></div>
       ${['nw','ne','se','sw'].map(dir => `<div class="handle ${dir}" data-handle="${dir}" title="Resize · Shift unlocks aspect ratio"></div>`).join('')}
       ${['w','e','n','s'].map(dir => `<div class="handle edge ${dir}" data-handle="${dir}" title="Resize frame ${dir === 'w' || dir === 'e' ? 'width' : 'height'}"></div>`).join('')}
     </div>
     <div id="line" hidden></div>
-    <div id="pins"></div>`
+    <div id="pins"></div>
+    <div id="drawing" hidden><div id="stroke" hidden></div></div>`
   document.documentElement.append(host)
   const box = root.querySelector<HTMLElement>('#box')!
   const hover = root.querySelector<HTMLElement>('#hover')!
   const ghost = root.querySelector<HTMLElement>('#ghost')!
   const sample = root.querySelector<HTMLElement>('#sample')!
+  const drawing = root.querySelector<HTMLElement>('#drawing')!
+  const stroke = root.querySelector<HTMLElement>('#stroke')!
+  const points = root.querySelector<HTMLElement>('#points')!
+  const grips = new Map<string, HTMLElement>()
+  let activePoint = -1
+  let previous: Element | null = null
   const label = root.querySelector<HTMLElement>('#label')!
   const line = root.querySelector<HTMLElement>('#line')!
   const pins = root.querySelector<HTMLElement>('#pins')!
+  const bottom = root.querySelectorAll<HTMLElement>('.sw,.se')
+  const sides = root.querySelectorAll<HTMLElement>('.w,.e')
   let notes = new Map<HTMLElement, Element>()
 
   function place(el: HTMLElement, { left, top, width, height }: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>) {
@@ -67,12 +93,71 @@ export function overlay() {
     if (el.hidden) el.hidden = false
   }
 
+  function drawPoints(frame: ReturnType<typeof lineFrame>, rect: DOMRect) {
+    const used = new Set<string>()
+    // Reuse each handle so it keeps pointer capture throughout a drag.
+    function grip(key: string, point: Point, classes: string, index: number, title?: string) {
+      used.add(key)
+      let el = grips.get(key)
+      if (!el) {
+        el = document.createElement('div')
+        if (title) {
+          el.dataset.handle = key
+          el.title = title
+        }
+        grips.set(key, el)
+        points.append(el)
+      }
+      el.dataset.point = String(index)
+      el.className = classes
+      el.style.left = point.x - rect.left + 'px'
+      el.style.top = point.y - rect.top + 'px'
+      return el
+    }
+    const last = frame.points.length - 1
+    frame.points.forEach((point, i) => {
+      const p = frame.matrix.transformPoint(point)
+      const key = i === 0 ? 'start' : i === last ? 'end' : 'point-' + i
+      grip(key, p, i === activePoint ? 'handle active' : 'handle', i, 'Drag to move · Click for curve handles')
+      if (i !== activePoint) return
+      for (const side of ['in', 'out'] as const) {
+        if (side === 'in' ? !i : i === last) continue
+        const c = frame.matrix.transformPoint(control(frame.points, i, side))
+        const {length, angle} = segment(p, c)
+        const arm = grip('arm-' + side, p, 'arm', i)
+        arm.style.width = length + 'px'
+        arm.style.transform = 'rotate(' + angle + 'deg)'
+        grip('control-' + i + '-' + side, c, 'handle control', i, 'Drag to curve · Alt to adjust one side')
+      }
+    })
+    for (const [key, el] of grips) {
+      if (used.has(key)) continue
+      el.remove()
+      grips.delete(key)
+    }
+  }
+
   return {
     host,
+    focusPoint(index = -1) { activePoint = index },
     sample(content: InsertContent | null) {
       ghost.hidden = true
+      drawing.hidden = content?.kind !== 'line'
+      stroke.hidden = true
+      if (content?.kind === 'line') {
+        stroke.style.backgroundColor = content.color
+        stroke.style.height = content.thickness + 'px'
+      }
       sample.textContent = content?.kind === 'text' ? content.text : ''
       sample.style.backgroundImage = content?.kind === 'image' ? 'url("' + content.src + '")' : ''
+    },
+    stroke(start: Point, end: Point) {
+      const {x, y, length, angle} = segment(start, end)
+      stroke.hidden = false
+      stroke.style.left = x + 'px'
+      stroke.style.top = y + 'px'
+      stroke.style.width = length + 'px'
+      stroke.style.transform = lineTransform(angle)
     },
     ghost(rect?: Target['box']) {
       if (rect) place(ghost, {...rect, left:rect.x, top:rect.y})
@@ -100,11 +185,22 @@ export function overlay() {
       }
     },
     draw(selected: Element | null, hovered: Element | null) {
+      if (selected !== previous) activePoint = -1
+      previous = selected
       if (selected?.isConnected) {
         const rect = selected.getBoundingClientRect()
+        const textBox = isTextBox(selected)
+        const frame = isLine(selected) ? lineFrame(selected) : null
+        box.toggleAttribute('data-line', !!frame)
+        if (frame) drawPoints(frame, rect)
         box.toggleAttribute('data-image', selected instanceof HTMLImageElement)
-        if (selected instanceof HTMLImageElement) {
-          // Keep the grip inside the iframe on full-bleed and edge-aligned photos.
+        if (box.hasAttribute('data-text') !== textBox) {
+          box.toggleAttribute('data-text', textBox)
+          for (const grip of bottom) grip.title = textBox ? 'Scale text' : 'Resize · Shift unlocks aspect ratio'
+          for (const grip of sides) grip.title = textBox ? 'Resize text width' : 'Resize frame width'
+        }
+        if (selected instanceof HTMLImageElement || textBox) {
+          // Keep the grips inside the iframe on edge-aligned selections.
           box.classList.toggle('inset-left', rect.left < 8)
           box.classList.toggle('inset-right', rect.right > innerWidth - 8)
           box.classList.toggle('inset-top', rect.top < 8)
@@ -113,12 +209,13 @@ export function overlay() {
         place(box, rect)
         const width = Math.round(rect.width)
         const height = Math.round(rect.height)
-        const text = `⠿ ${selected.localName}  ${width} × ${height}`
+        const text = frame?.shape ? `⠿ Line  ${frame.points.length} points` :
+          frame ? `⠿ Line  ${Math.round(frame.width)} px` : `⠿ ${selected.localName}  ${width} × ${height}`
         if (label.textContent !== text) label.textContent = text
         label.style.left = Math.max(-rect.left, Math.min(7, innerWidth - 126 - rect.left)) + 'px'
         label.style.top = rect.top > 30 ? '-29px' : rect.bottom + 30 < innerHeight ? rect.height + 6 + 'px' : 8 - rect.top + 'px'
       } else box.hidden = true
-      if (hovered && hovered !== selected && hovered.isConnected) place(hover, hovered.getBoundingClientRect())
+      if (hovered && hovered !== selected && hovered.isConnected && !isLine(hovered)) place(hover, hovered.getBoundingClientRect())
       else hover.hidden = true
       for (const [pin, node] of notes) {
         const rect = node.getBoundingClientRect()
