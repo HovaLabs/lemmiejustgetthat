@@ -1,7 +1,6 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Theme} from '@astryxdesign/core/theme'
-import {neutralTheme} from '@astryxdesign/theme-neutral/built'
 import {Button} from '@astryxdesign/core/Button'
 import {ContextMenu} from '@astryxdesign/core/ContextMenu'
 import {IconButton} from '@astryxdesign/core/IconButton'
@@ -19,6 +18,7 @@ import brandLogo from '../../../brand/lemmie-just-get-that.svg'
 import {Field, History, Inspector, Note} from './Inspector'
 import {imageTypes, readImage} from './images'
 import {request, useSession} from './session'
+import {lemmieTheme} from './themes/lemmie/lemmie'
 
 const devices = {
   desktop: {icon:Monitor, label:'Desktop', width:1440},
@@ -327,25 +327,14 @@ function Editor({session}: {session: Session}) {
   const cleanUrl = new URL(session.targetUrl).origin + route
   return <section className="studio">
     <header className="toolbar">
-      <HStack gap={3} vAlign="center" className="leading">
-        <picture className="brand">
-          <source media="(max-width: 22rem)" srcSet={brandIcon}/>
-          <img src={brandLogo} alt="Lemmie Just Get That"/>
-        </picture>
-        <nav className="toggle" aria-label="Mode">
-          <Tool label="Edit" icon={MousePointer2} showLabel selected={edit} click={() => setEdit(true)}/>
-          <Tool label="Preview" icon={Eye} showLabel selected={!edit} click={() => setEdit(false)}/>
-        </nav>
-      </HStack>
-      <HStack gap={2} className="device" vAlign="center" hAlign="center">
-        <nav className="toggle" aria-label="Viewport">
-          {Object.entries(devices).map(([key,preset]) => <Tool key={key} {...preset}
-            selected={activeDevice === key} click={() => chooseWidth(preset.width)}/>)}
-        </nav>
-        <Field label="Viewport width" value={String(width)} save={v => chooseWidth(Math.round(+v))}
-          type="number" min={minWidth} max={maxWidth} className="width"/>
-        <small>px</small>
-      </HStack>
+      <picture className="brand">
+        <source media="(max-width: 22rem)" srcSet={brandIcon}/>
+        <img src={brandLogo} alt="Lemmie Just Get That"/>
+      </picture>
+      <nav className="toggle mode" aria-label="Mode">
+        <Tool label="Edit" icon={MousePointer2} showLabel selected={edit} click={() => setEdit(true)}/>
+        <Tool label="Preview" icon={Eye} showLabel selected={!edit} click={() => setEdit(false)}/>
+      </nav>
       <HStack gap={1} hAlign="end" vAlign="center" className="actions">
         <Tool label="Undo" icon={Undo2} click={undo} disabled={!count || locked}/>
         <Tool label="Redo" icon={Redo2} click={redo} disabled={!draft.redo.length || locked}/>
@@ -370,14 +359,23 @@ function Editor({session}: {session: Session}) {
               <b>{new URL(session.targetUrl).host + route}</b><ArrowUpRight size={13}/>
             </a>
           </HStack>}
-          <HStack gap={2} vAlign="center">
+          <HStack gap={2} className="device" vAlign="center">
+            <nav className="toggle" aria-label="Viewport">
+              {Object.entries(devices).map(([key,preset]) => <Tool key={key} {...preset}
+                selected={activeDevice === key} click={() => chooseWidth(preset.width)}/>)}
+            </nav>
+            <Field label="Viewport width" value={String(width)} save={v => chooseWidth(Math.round(+v))}
+              type="number" min={minWidth} max={maxWidth} className="width"/>
+            <small>px</small>
+          </HStack>
+          <HStack gap={2} vAlign="center" hAlign="end" className="view">
             {retry && !state.message && <Button label="Return to editing" variant="ghost" size="sm" onClick={() => submit('reopen')}/>}
             <small className="save" role="status">
               {online && !unsaved && !saving && <CheckCheck size={13}/>}
               {!online ? 'Disconnected' : unsaved ? 'Unsaved changes' : saving ? 'Saving…' : 'Saved locally'}
             </small>
             <button className="scale" aria-label={full ? 'Fit to window' : 'Zoom to 100%'} title={full ? 'Fit to window' : 'Zoom to 100%'}
-              onClick={() => setFull(!full)}>{Math.round(scale * 100)}% · {full ? 'Actual' : 'Fit'}</button>
+              onClick={() => setFull(!full)}>{Math.round(scale * 100)}%<span> · {full ? 'Actual' : 'Fit'}</span></button>
           </HStack>
         </header>
         <section ref={stage} className="stage">
@@ -415,10 +413,10 @@ function Editor({session}: {session: Session}) {
           <Button label="Retry" size="sm" onClick={() => navigate(route)}/></section>}
         {locked && <Handoff state={state} reopen={() => submit('reopen')}/>}
       </section>
-      {showPanel && <aside onInput={e => setFieldDirty(!(e.target as HTMLElement).closest('form'))}
+      {showPanel && <aside className={panel === 'history' ? 'changes' : undefined} onInput={e => setFieldDirty(!(e.target as HTMLElement).closest('form'))}
         onBlur={() => setFieldDirty(false)}>
         <header>
-          <strong>{panel === 'history' ? 'Changes (' + count + ')' : 'Properties'}</strong>
+          <h2>{panel === 'history' ? 'Changes (' + count + ')' : 'Properties'}</h2>
           <IconButton icon={<X size={15}/>} label="Close panel" size="sm" variant="ghost" onClick={() => setPanel(null)}/>
         </header>
         {panel === 'history' ? <History edits={draft.edits} visit={visit}
@@ -445,7 +443,7 @@ function App() {
   useEffect(() => {
     request<Session>('session').then(setSession).catch(err => setError(err.message))
   }, [])
-  return <Theme theme={neutralTheme} mode="light">
+  return <Theme theme={lemmieTheme} mode="light">
     {session ? <Editor session={session}/> :
       <VStack className="empty" gap={3}><p>{error || 'Opening your editor…'}</p>
         {error && <Button label="Reconnect" onClick={() => location.reload()}/>}

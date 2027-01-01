@@ -16,11 +16,11 @@ export function overlay() {
       #box { outline:2px solid var(--accent) }
       #hover { outline:1px solid var(--accent); background:#5755eb0b }
       #line { background:#f05b3b; box-shadow:0 0 0 1px white }
-      #label, .pin { background:var(--accent); color:white; border-radius:4px; padding:2px 6px; white-space:nowrap }
+      #label, .pin { background:var(--accent); color:white; border-radius:99px; padding:3px 9px; white-space:nowrap }
       #label { position:absolute; cursor:grab; pointer-events:auto; touch-action:none }
       #label:active { cursor:grabbing }
       .handle { position:absolute; left:0; top:0; pointer-events:auto; cursor:nwse-resize; touch-action:none; padding:7px; transform:translate(-50%,-50%) }
-      .handle::after { content:'';display:block; width:8px;height:8px;background:white;outline:2px solid var(--accent);border-radius:1px }
+      .handle::after { content:'';display:block; width:8px;height:8px;background:white;outline:2px solid var(--accent);border-radius:50% }
       #box:not([data-image]) .edge { display:none }
       .w,.e { top:50%; cursor:ew-resize }
       .n,.s { left:50%; cursor:ns-resize }
