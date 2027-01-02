@@ -91,7 +91,7 @@ The recording uses the [sample website](examples/website). To follow along, star
 
 In **Edit**, click an element to open **Properties**. Choose **Select parent** to move from a label to its button or from a heading to its section. Switch to **Preview** to follow links, open a menu or test the page with your draft applied.
 
-[Selection](#select-and-move-elements) · [Text and fonts](#edit-text-and-fonts) · [Colors](#change-colors-and-appearance) · [Images and lines](#add-images-and-draw-lines) · [Layout](#build-and-resize-layouts) · [Layers](#organize-layers) · [Screen sizes](#choose-where-changes-apply) · [History](#review-and-apply-a-draft)
+[Selection](#select-and-move-elements) · [Text and fonts](#edit-text-and-fonts) · [Colors](#change-colors-and-appearance) · [Images and lines](#add-images-and-draw-lines) · [Shapes](#draw-shapes-and-closed-paths) · [Layout](#build-and-resize-layouts) · [Layers](#organize-layers) · [Screen sizes](#choose-where-changes-apply) · [History](#review-and-apply-a-draft)
 
 ![A selected image with resize handles, its right-click menu, a note for the agent and the Image fit control.](docs/images/editing-tools.png)
 
@@ -104,14 +104,18 @@ In **Edit**, click an element to open **Properties**. Choose **Select parent** t
 | Measure and snap | With an item selected, hold **Option** or **Alt** and hover over another item to see distances. Pink guides show alignment and equal spacing. Hold **Ctrl** while moving or resizing to bypass snapping. |
 | Nudge | In **Free move**, press an arrow key for 1 px or **Shift+arrow** for 10 px. In **Select**, arrows along a layout's direction reorder items instead. |
 | Align or distribute | Select two or more items and use **Align & distribute** to align their edges or centers. Select at least three to distribute them horizontally or vertically. |
+| Rotate or flip | Drag just outside a corner to rotate around the center. Hold **Shift** to snap to 15° increments. Under **Transform**, enter an angle, flip horizontally or vertically, or reset the transforms. |
+| Scale a group | Select a group and drag a corner. The opposite corner stays fixed as the contents and spacing scale together. You can also enter a percentage under **Transform**. |
 | Duplicate | Right-click and choose **Duplicate**, press **⌘D** or **Ctrl+D**, or hold **Option** or **Alt** while dragging a copy into place. |
 | Delete | Press **Delete** or **Backspace** with the canvas focused. For multiple items, you can also choose **Delete selection**. **Undo** brings them back together. |
 
 ### Edit text and fonts
 
 - **Rewrite copy.** Double-click the words or select them and press **Enter**. Use **Shift+Enter** for a new line, **Enter** to finish or **Esc** to cancel. In the **Copy** field, click away or press **⌘Enter** or **Ctrl+Enter** to save. If a heading contains a link or separately styled words, select the specific text you want to change.
+- **Format part of a sentence.** Double-click to edit, then highlight words within a text block, including across styled words and links. The floating toolbar lets you set weight or color, underline, strike through, edit a link or clear formatting. Use **⌘B** for bold, **⌘U** for underline and **⌘K** for a link. On Windows and Linux use **Ctrl** in place of **⌘**. Finish with **Enter** or click away. Switch to **Preview** to follow a link.
 - **Add a text box.** Choose **Add text**, click where it belongs and type over the placeholder. On new or existing text boxes, drag either bottom corner to scale the type. Drag a side handle to rewrap the words at the same font size.
 - **Style text.** Under **Typography**, set text color, family, size, weight, line height, tracking and alignment. Shift-click several text boxes to change their family or size together. **Mixed** means the selected boxes use different values.
+- **Preview font size.** Type a size or use the up and down arrows to see changes immediately on the canvas. Press **Enter** or leave the field to save one undoable change. **Esc** restores each selected item's original size.
 
 Open **Font family** to compare the selected words in each typeface. Search by family name, then click a row or use **↑ / ↓** and **Enter**. The page changes only when you choose a font. **Esc** closes the picker.
 
@@ -120,6 +124,17 @@ Open **Font family** to compare the selected words in each typeface. Search by f
 | **Project** | Fonts marked **Project** appear first. They include web fonts registered by the page and WOFF2, WOFF, TTF and OTF files in the project directory. The scan skips dependencies, common build outputs, hidden folders and symlinks. Choosing an unused file tells the agent which asset to register. |
 | **Installed** | Click **Enable local fonts** and grant browser access. If the browser lacks that feature, use **Scan installed fonts** on macOS or Linux. Linux requires Fontconfig. Browser privacy settings can limit the fonts you see. The editor keeps the list in memory and applies your choice by name. Visitors without it get the previous fonts as fallbacks. Installed files stay on your computer. |
 | **Generic or custom** | Pick a generic family such as `system-ui` or `serif`, or enter a CSS stack such as `"Avenir Next", Arial, sans-serif` in **Custom font family** and click **Apply font**. These options and project fonts remain available if you decline local access. |
+
+#### Put text on a circle or a drawn path
+
+Select a text block, or use **Add text** and finish typing. Open **Text on a path** in Properties.
+
+- **Circle text** centers the words at the top of a circle. Hover over the center or rim to highlight the circle, then drag anywhere inside or along the edge to move it. Drag the diamond to change the angle. Hold **Shift** to snap in 15° steps. Drag the round handle to change the radius.
+- **Draw text path** lets you drag a freehand curve anywhere on the canvas. You can also click a line or shape you drew to copy its outline. The lettering has its own editable curve, so you can move or remove the original drawing. Press **Esc** to cancel drawing.
+- Drag the points on a drawn path to reshape it. Hover over a point to reveal its square Bézier handles. Hold **Alt** or **Option** to adjust one side independently. **Start (%)** moves the first letter along the path.
+- **Orientation** reverses the reading direction. **Baseline (px)** moves the letters perpendicular to the curve. **Fit to path** spreads short text along the full available length. Longer text contracts to fit.
+
+Double-click the letters to edit them on a straight line. Press **Enter** to return to the curve or **Esc** to cancel the text change. **Remove text path** straightens the text and keeps the current words and formatting.
 
 ### Change colors and appearance
 
@@ -141,6 +156,33 @@ Choose **Add image**, pick a PNG, JPEG, GIF, WebP or AVIF up to 5 MB and click t
 | Bend a line | Double-click the stroke to add a point. Drag a round point to move it. Click a point to reveal square handles, then drag a handle to bend the curve. Hold **Option** or **Alt** to adjust one side independently. |
 
 While placing a new item, press **Enter** to place it at the center of the viewport or **Esc** to cancel. New text boxes, images and lines move freely.
+
+### Draw shapes and closed paths
+
+Choose **Shapes** next to **Draw line**.
+
+| Tool | How to draw |
+| --- | --- |
+| Rectangle | Drag to set both dimensions. Hold **Shift** for a square. In Properties, set **Corner radius** to round the corners. |
+| Circle | Drag out a circle, then pull a side handle to make an ellipse. |
+| Polygon | Drag out a regular polygon. Set **Sides** from 3 to 100. |
+| Star | Drag out a five-point star. Drag the diamond toward the center for thinner points or outward for chunkier ones. Set **Points** from 3 to 100 and **Tip angle (°)** for precise control. |
+| Pen | Click for straight segments or drag as you place a point to set its curve. With at least three points, click the first point or press **Enter** to close the shape. **Esc** cancels an unfinished path. |
+
+Use **Fill and stroke** to set each paint, stroke width and opacity. The crossed circle removes a paint and **+** restores it. You can select a transparent shape through **Layers**.
+
+Double-click a shape to edit its points. Drag a round point to move it or a square handle to bend the curve. Hold **Option** or **Alt** to move a handle independently. Double-click an edge to add a point, including along the closing segment. Select a point and press **Delete** to remove it. A closed path needs at least three points. Editing points turns a preset shape into a custom path. Press **Esc** to leave point editing.
+
+#### Repeat a shape around a circle
+
+Select any shape or closed path and click **Create repeat** in Properties. The original stays at the top of the circle. Click any copy to select the original. Changes to its points, size, fill and stroke update every copy. The whole repeat occupies one layer.
+
+- **Instances** counts the original and all copies, from 2 to 100. The default is six, spaced evenly.
+- **Radius (px)** controls the distance from the circle’s center to each shape’s center. Drag the round handle opposite the original. Hold **Shift** to snap to 10 px.
+- **Spacing (°)** sets the clockwise step between neighbors. Drag the square handle, or hold **Shift** while dragging to snap to 15°. Try seven instances at 30° for a semicircle. Click **Even spacing** to fill the circle again.
+- **Orientation** turns each copy to **Follow circle** or keeps it aligned with the original using **Keep upright**.
+
+Use **Screen sizes** to give a smaller screen its own radius or count. **Remove repeat** keeps the original shape and all its edits.
 
 ### Build and resize layouts
 

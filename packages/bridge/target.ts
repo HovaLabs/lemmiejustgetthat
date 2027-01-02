@@ -1,5 +1,9 @@
 import type { Target } from '../protocol'
+import { directRun } from './textRuns'
+import { axes, borderSize } from './geometry'
 import { pathLength } from './line'
+import { shapeOf } from './shape'
+import { canCurveText, textPathOf } from './textPath'
 import { isLine } from './insert'
 
 export function route() {
@@ -35,24 +39,14 @@ export function rememberOrder(container: Element) {
   for (const child of container.children) selector(child)
 }
 
-// Direct text nodes are safe to replace without flattening child links or inline styling.
-export function textNode(node: Element): Text | null {
-  if (!(node instanceof HTMLElement) || node.matches('input, textarea, select, option, script, style, pre:has(code)')) {
-    return null
-  }
-  const children = [...node.childNodes].filter((child): child is Text =>
-    child instanceof Text && (child.data.trim().length > 0 || node.childNodes.length === 1))
-  return children.length === 1 ? children[0] : null
-}
-
 // Headings and paragraphs may contain several runs of formatted text. Keep
 // structural containers on the regular box handles even if they contain copy.
 export function isTextBox(node: Element) {
   if (!(node instanceof HTMLElement)) return false
   if (node.matches('p,h1,h2,h3,h4,h5,h6,blockquote,figcaption,span,em,strong,small,label')) {
-    return !!node.textContent || !!textNode(node)
+    return !!node.textContent || !!directRun(node)
   }
-  return !node.matches('article,section,header,footer,main,aside,nav,form,button') && !!textNode(node)
+  return !node.matches('article,section,header,footer,main,aside,nav,form,button') && !!directRun(node)
 }
 
 const styleKeys = [
@@ -60,7 +54,8 @@ const styleKeys = [
   'font-weight', 'line-height', 'letter-spacing', 'text-align', 'width', 'height', 'gap',
   'row-gap', 'column-gap', 'margin', 'padding', 'border', 'border-width', 'border-color',
   'border-style', 'border-radius', 'object-fit', 'object-position', 'box-shadow', 'translate',
-  'transform', 'max-width', 'min-width', 'max-height', 'min-height', 'box-sizing', 'flex', 'order', 'grid-area', 'align-self',
+  'transform', 'transform-origin', 'rotate', 'scale',
+  'max-width', 'min-width', 'max-height', 'min-height', 'box-sizing', 'flex', 'order', 'grid-area', 'align-self',
   'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'justify-items',
   'grid-template-columns', 'grid-template-rows', 'flex-grow', 'flex-shrink', 'flex-basis',
   ...['margin', 'padding'].flatMap(key => ['top','right','bottom','left'].map(side => key + '-' + side))
@@ -115,18 +110,23 @@ export function sourceHint(node: Element) {
 }
 
 export function inspect(node: Element): Target {
-  const { x, y, width, height } = node.getBoundingClientRect()
+  const rect = node.getBoundingClientRect()
+  const { x, y, width, height } = rect
+  const matrix = axes(node)
   const parent = node.parentElement
-  const text = textNode(node)
+  const text = directRun(node)
   const sizing = node.computedStyleMap?.()
   const neighbors = [node.previousElementSibling, node.nextElementSibling].filter((item): item is Element => !!item)
   return {
     selector: selector(node), tag: node.localName, route: route(),
-    text: text ? text.data : ((node as HTMLElement).innerText || '').trim().slice(0, 180),
+    text: text ? text.text : ((node as HTMLElement).innerText || '').trim().slice(0, 180),
     canEditText: !!text,
+    canCurveText: canCurveText(node) || undefined,
+    textPath: textPathOf(node),
     isTextBox: isTextBox(node),
     structure: node.hasAttribute('data-visual-group') ? 'group' : node.hasAttribute('data-visual-frame') ? 'frame' : undefined,
     isLine: isLine(node) || undefined,
+    shape: shapeOf(node),
     sizing: node instanceof HTMLElement ? {
       width:sizing?.get('width')?.toString() ?? node.style.width,
       height:sizing?.get('height')?.toString() ?? node.style.height
@@ -134,6 +134,7 @@ export function inspect(node: Element): Target {
     pathLength: pathLength(node),
     attributes: describe(node),
     box: { x, y, width, height },
+    localSize: matrix.isIdentity ? undefined : borderSize(node,rect,matrix),
     styles: css(node, styleKeys),
     parent: parent && selector(parent) || undefined,
     parentLayout: parent ? css(parent, layoutKeys) : undefined,

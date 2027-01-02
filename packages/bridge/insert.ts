@@ -1,4 +1,4 @@
-import type { Edit, InsertContent, Insertion } from '../protocol'
+import type { Edit, InsertContent, Insertion, Shape } from '../protocol'
 import { createStroke, lineTransform, segment, type Point } from './line'
 import { inspect } from './target'
 
@@ -69,6 +69,15 @@ export function insertLine(content: Extract<InsertContent, {kind:'line'}>, start
   }, length)
 }
 
+export function insertShape(shape: Shape, {x, y}: Point) {
+  const {width, height} = shape
+  const {container, left, top, w, h} = regionAt(x, y, {x:x+width, y:y+height})
+  return insertEdit({kind:'shape', shape}, {
+    container, x:Math.max(0, Math.min(1, (x-left)/w)), y:Math.max(0, Math.min(1, (y-top)/h)),
+    box:{x,y,width,height}
+  })
+}
+
 export function insertEdit(content: InsertContent, point: ReturnType<typeof placement>, width = point.box.width): Edit {
   const id = crypto.randomUUID()
   const container = inspect(point.container)
@@ -79,7 +88,7 @@ export function insertEdit(content: InsertContent, point: ReturnType<typeof plac
   return {
     id, scope: 'instance', device: 'adaptive', viewport: {width: innerWidth, height: innerHeight},
     target: {
-      selector: '#visual-edit-' + id, tag: copy ? 'p' : content.kind === 'line' ? 'span' : content.kind === 'frame' ? 'div' : 'img', route: container.route, box,
+      selector: '#visual-edit-' + id, tag: copy ? 'p' : content.kind === 'line' || content.kind === 'shape' ? 'span' : content.kind === 'frame' ? 'div' : 'img', route: container.route, box,
       text: copy ? content.text : '', canEditText: copy, attributes: {}, parent: container.selector,
       styles: {position: 'absolute', width: width + 'px'}
     },
@@ -88,7 +97,7 @@ export function insertEdit(content: InsertContent, point: ReturnType<typeof plac
 }
 
 export function createLayer(id: string, {content, container, x, y, scroll, width}: Insertion, viewportHeight: number) {
-  const node = content.kind === 'image' ? new Image() : document.createElement(content.kind === 'line' ? 'span' : content.kind === 'frame' ? 'div' : 'p')
+  const node = content.kind === 'image' ? new Image() : document.createElement(content.kind === 'line' || content.kind === 'shape' ? 'span' : content.kind === 'frame' ? 'div' : 'p')
   markLayer(node, content.kind === 'line')
   node.id = 'visual-edit-' + id
   // A blank or short document can have a zero-height body. A percentage of
@@ -106,6 +115,9 @@ export function createLayer(id: string, {content, container, x, y, scroll, width
     node.setAttribute('data-visual-frame','')
     node.style.cssText += 'height:' + content.height + 'px!important;display:flex!important;flex-direction:column!important;' +
       'gap:16px!important;padding:16px!important;background:white!important;border:1px solid #dedfe3!important;'
+  } else if (content.kind === 'shape') {
+    node.style.setProperty('pointer-events', 'none', 'important')
+    node.style.setProperty('aspect-ratio', content.shape.width + ' / ' + content.shape.height, 'important')
   } else if (content.kind === 'line') {
     node.setAttribute('aria-hidden', 'true')
     node.style.setProperty('left', 'calc(' + x * 100 + '% + ' + (scroll?.left ?? 0) + 'px)', 'important')

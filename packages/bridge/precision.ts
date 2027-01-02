@@ -1,5 +1,6 @@
 import type { Change, Target } from '../protocol'
 import { moveOffset, reorderAt } from './gesture'
+import { axes } from './geometry'
 import { isLayer, isLine } from './insert'
 import type { Editable } from './preview'
 import { inspect, isTextBox } from './target'
@@ -235,6 +236,7 @@ export function precision(host: HTMLElement, eligible: (node: Editable) => boole
     startDrag(nodes: Editable[], handle: string, start: PointerEvent, scale = 1) {
       clear()
       if (!nodes.length || (handle !== 'move' && !/^(n|s|e|w|ne|nw|se|sw)$/.test(handle))) return
+      if (handle !== 'move' && (nodes[0].hasAttribute('data-visual-group') || !axes(nodes[0]).isIdentity)) return
       if ((handle === 'sw' || handle === 'se') && isTextBox(nodes[0])) return
       layer.style.setProperty('--guide-size', String(Math.min(2, 1 / scale)))
       drag = {nodes, handle, start, scale, box:union(nodes)}

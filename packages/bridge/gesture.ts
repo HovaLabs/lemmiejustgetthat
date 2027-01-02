@@ -1,17 +1,21 @@
 import type { Change, Target } from '../protocol'
 import { resizeBox, resizeTextBox } from '../resize'
+import { scaleGroup, transformOf, transformStyle, translateBy } from '../transforms'
+import { axes, geometry } from './geometry'
 import { isLayer, isLine } from './insert'
-import { dragPoint, lineFrame, lineTransform, renderStroke, segment, snapEnd } from './line'
+import { dragPoint, lineFrame, renderStroke, segment, snapEnd } from './line'
 import { type Editable, styles } from './preview'
 import { inspect, selector } from './target'
+import { textPathOf } from './textPath'
 import type { overlay } from './overlay'
 
 type Guide = ReturnType<typeof overlay>['guide']
 
 export function moveOffset(node: Editable, target: Target, dx: number, dy: number) {
+  const {x,y} = axes(node.parentElement).inverse().transformPoint({x:dx,y:dy})
   // Non-replaced inline text ignores CSS translate.
   return target.isTextBox && target.styles.display === 'inline'
-    ? inlineOffset(node, dx, dy) : offset(target, dx, dy)
+    ? inlineOffset(node, x, y) : {translate:translateBy(target.styles.translate,x,y)}
 }
 
 // A click can land on content inside an item, such as the summary inside
@@ -84,26 +88,18 @@ export function reorderByArrow(selection: Editable[], dx: number, dy: number, lo
   return moves
 }
 
-function offset(target: Target, dx: number, dy: number) {
-  const [x = '0px', y = '0px'] = target.styles.translate === 'none' ? [] : target.styles.translate.split(' ')
-  const add = (value: string, pixels: number) => {
-    if (!pixels) return value
-    if (/^-?[.\d]+px$/.test(value)) return (parseFloat(value) + pixels) + 'px'
-    return `calc(${value} + ${pixels}px)`
-  }
-  return { translate: add(x, dx) + ' ' + add(y, dy) }
-}
-
-function adjustLine(target: Target, frame: ReturnType<typeof lineFrame>, fromStart: boolean, dx: number, dy: number, snap: boolean) {
+function adjustLine(target: Target, parent: DOMMatrix, frame: ReturnType<typeof lineFrame>, fromStart: boolean, dx: number, dy: number, snap: boolean) {
   const fixed = frame.matrix.transformPoint(frame.points[fromStart ? 1 : 0])
   const original = frame.matrix.transformPoint(frame.points[fromStart ? 0 : 1])
   const moved = snapEnd(fixed, {x:original.x + dx, y:original.y + dy}, snap)
-  const {angle, length} = fromStart ? segment(moved, fixed) : segment(fixed, moved)
-  return {
-    width: Math.max(1, length) + 'px',
-    transform: lineTransform(angle),
-    ...offset(target, (moved.x - original.x) / 2, (moved.y - original.y) / 2)
-  }
+  const a = parent.transformPoint(fixed), b = parent.transformPoint(moved)
+  const {angle, length} = fromStart ? segment(b, a) : segment(a, b)
+  const {sx} = transformOf(target)
+  const patch = transformStyle(target, {angle:angle - (sx < 0 ? 180 : 0)})
+  const delta = parent.transformPoint({x:(moved.x-original.x)/2, y:(moved.y-original.y)/2})
+  patch.width = Math.max(1, length/Math.abs(sx)) + 'px'
+  patch.translate = translateBy(patch.translate ?? target.styles.translate,delta.x,delta.y)
+  return patch
 }
 
 function textSizing(node: Editable, target: Target) {
@@ -150,11 +146,7 @@ function resize(target: Target, handle: string, dx: number, dy: number, unlock: 
     w = Math.round(w)
     h = Math.round(h)
   }
-  const patch = resizeBox(target, w, h)
-  if (target.tag !== 'img' && (left || top)) {
-    Object.assign(patch, offset(target, left ? Math.round(width - w) : 0, top ? Math.round(height - h) : 0))
-  }
-  return patch
+  return resizeBox(target, w, h)
 }
 
 // A card can cross between peer columns or lists. Restrict reparenting to
@@ -171,7 +163,9 @@ function dropContainer(node: Editable, parent: HTMLElement, x: number, y: number
 }
 
 export function reorderAt(node: Editable, x: number, y: number, guide?: Guide): Change | undefined {
-  if (!node.parentElement || node.parentElement === document.documentElement) return
+  // The ring extends beyond the flow box. Crossing a sibling while moving
+  // the caption should translate it without changing the document order.
+  if (!node.parentElement || node.parentElement === document.documentElement || textPathOf(node)?.type === 'circle') return
   const parent = dropContainer(node, node.parentElement, x, y)
   if (parent !== node.parentElement && !parent.children.length) {
     guide?.(parent)
@@ -208,7 +202,20 @@ export function beginGesture(node: Editable, target: Target, handle: string, sta
   let dragging = false
   const scaling = target.isTextBox && (handle === 'sw' || handle === 'se') && textSizing(node, target)
   const reflow = target.isTextBox && (handle === 'w' || handle === 'e')
-  const frame = handle !== 'move' && isLine(node) ? lineFrame(node) : null
+  const move = handle === 'move'
+  const rotating = handle.startsWith('rotate-')
+  const frame = !move && !rotating && isLine(node) ? lineFrame(node) : null
+  const before = geometry(node)
+  const local = target.localSize ? {...target,box:{...target.box,...target.localSize}} : target
+  const inverse = before.matrix.inverse()
+  const parent = axes(node.parentElement).inverse()
+  const anchor = before.anchor(handle)
+  const group = target.structure === 'group'
+  const angleAt = (point: PointerEvent) => {
+    const {x,y} = parent.transformPoint({x:point.clientX-before.center.x, y:point.clientY-before.center.y})
+    return Math.atan2(y,x)*180/Math.PI
+  }
+  const initialAngle = angleAt(start)
   const line = frame && !frame.shape && (handle === 'start' || handle === 'end') ? frame : null
   const [, index, side] = handle.split('-')
 
@@ -216,19 +223,28 @@ export function beginGesture(node: Editable, target: Target, handle: string, sta
     id: start.pointerId,
     move(event: PointerEvent, free: boolean, delta?: {x: number; y: number}) {
       if (start.pointerId !== event.pointerId) return
-      const rawX = handle === 'n' || handle === 's' ? 0 : Math.round(event.clientX - start.clientX)
-      const rawY = handle === 'e' || handle === 'w' ? 0 : Math.round(event.clientY - start.clientY)
-      if (!dragging && Math.hypot(rawX, rawY) < 5) return
-      const dx = delta?.x ?? rawX
-      const dy = delta?.y ?? rawY
+      const pointer = delta ?? {x:Math.round(event.clientX - start.clientX), y:Math.round(event.clientY - start.clientY)}
+      if (!dragging && Math.hypot(pointer.x, pointer.y) < 5) return
+      const localDelta = move || frame || rotating ? pointer : inverse.transformPoint(pointer)
+      const dx = handle === 'n' || handle === 's' ? 0 : localDelta.x
+      const dy = handle === 'e' || handle === 'w' ? 0 : localDelta.y
       dragging = true
       release?.()
       release = undefined
       guide()
-      const move = handle === 'move'
       if (!dx && !dy) {
         if (line) renderStroke(node)
         operation = undefined
+        return
+      }
+      if (rotating) {
+        const current = transformOf(target).angle
+        const change = (angleAt(event) - initialAngle + 540) % 360 - 180
+        const angle = event.shiftKey ? Math.round((current + change)/15)*15 : Math.round((current + change)*100)/100
+        if (Math.abs(angle-current) < .001) { operation = undefined; return }
+        const patch = transformStyle(target,{angle})
+        operation = {kind:'style',styles:patch}
+        release = styles(node,{...patch,transition:'none'})
         return
       }
       if (frame && !line) {
@@ -239,26 +255,29 @@ export function beginGesture(node: Editable, target: Target, handle: string, sta
         return
       }
       const outward = handle.includes('w') ? -dx : dx
+      const vertical = handle.includes('n') ? -dy : dy
+      const {width,height} = local.box
       const patch = move ? moveOffset(node, target, dx, dy)
-        : line ? adjustLine(target, line, handle === 'start', dx, dy, event.shiftKey)
-        : scaling ? scaleText(target, outward, dy, scaling)
-        : reflow ? resizeTextBox(target, Math.max(8, target.box.width + outward))
-        : resize(target, handle, dx, dy, event.shiftKey)
+        : line ? adjustLine(target, parent, line, handle === 'start', dx, dy, event.shiftKey)
+        : group ? scaleGroup(target, 1 + (outward*width + vertical*height) / Math.max(1,width**2 + height**2))
+        : scaling ? scaleText(local, outward, dy, scaling)
+        : reflow ? resizeTextBox(local, Math.max(8, width + outward))
+        : resize(local, handle, dx, dy, event.shiftKey)
       const snapped = move && !free && !event.altKey && !isLayer(node)
         ? reorderAt(node, event.clientX, event.clientY, guide) : undefined
       operation = snapped || { kind: 'style', styles: patch }
       release = styles(node, { ...patch, transition: 'none', ...(line ? {'max-width':'none'} : {}), ...(snapped ? { opacity: '0.6' } : {}) })
       if (line) renderStroke(node)
-      if (!move && (node instanceof HTMLImageElement || scaling || reflow)) {
-        // Centered and right-aligned layouts can move the frame as it grows.
-        // Measure that reflow so the edge opposite the pointer stays put.
-        const before = target.box
-        const after = node.getBoundingClientRect()
-        const x = before.x - after.x + (handle.includes('w') ? before.width - after.width : 0)
-        const y = reflow ? 0 : before.y - after.y + (handle.includes('n') ? before.height - after.height : 0)
+      if (!move && !line) {
+        // Reflow can move the frame. Keep the opposite corner stationary
+        // in screen space and apply its correction in the parent's axes.
+        const after = geometry(node).anchor(handle)
+        const delta = parent.transformPoint({x:anchor.x-after.x, y:anchor.y-after.y})
+        const x = delta.x, y = reflow && before.matrix.isIdentity ? 0 : delta.y
         if (Math.abs(x) > 0.02 || Math.abs(y) > 0.02) {
           // CSS translate doesn't apply to non-replaced inline elements.
-          const shift = scaling === 'inline' ? inlineOffset(node, x, y) : offset(target, x, y)
+          const shift = scaling === 'inline' ? inlineOffset(node, x, y)
+            : {translate:translateBy(patch.translate ?? target.styles.translate,x,y)}
           Object.assign(patch, shift)
           const undoSize = release
           const undoShift = styles(node, shift)

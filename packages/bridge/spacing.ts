@@ -1,6 +1,7 @@
 import type { Change, Target } from '../protocol'
 import { styles, type Editable } from './preview'
 import { inspect } from './target'
+import { axes, geometry } from './geometry'
 
 const sides = ['top', 'right', 'bottom', 'left'] as const
 const length = (css: CSSStyleDeclaration, key: string) => parseFloat(css.getPropertyValue(key)) || 0
@@ -55,7 +56,11 @@ export function spacing(host: HTMLElement) {
   function draw(node: Editable | null) {
     if (active) return
     let count = 0
-    function grip(key: string, x: number, y: number, value: number) {
+    const frame = node instanceof HTMLElement && node.isConnected ? geometry(node) : null
+    function grip(key: string, localX: number, localY: number, value: number) {
+      if (!frame) return
+      const offset = frame.matrix.transformPoint({x:localX,y:localY})
+      const x = frame.center.x+offset.x, y = frame.center.y+offset.y
       if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) return
       let el = grips[count++]
       if (!el) {
@@ -68,12 +73,13 @@ export function spacing(host: HTMLElement) {
       el.toggleAttribute('data-x', horizontal(key))
       el.style.left = x + 'px'
       el.style.top = y + 'px'
+      el.style.transform = 'translate(-50%,-50%) ' + frame.outline.transform
       el.title = key.replace('-', ' ') + ' · ' + Math.round(value) + ' px'
     }
 
-    if (node instanceof HTMLElement && node.isConnected) {
+    if (node && frame) {
       const css = getComputedStyle(node)
-      const rect = node.getBoundingClientRect()
+      const rect = new DOMRect(-frame.width/2,-frame.height/2,frame.width,frame.height)
       const layout = /flex|grid/.test(css.display)
       const container = layout || node.hasAttribute('data-visual-frame') ||
         node.matches('main,header,footer,section,aside,nav,article,form,div,figure,fieldset,li')
@@ -90,10 +96,15 @@ export function spacing(host: HTMLElement) {
       }
       if (layout && node.childElementCount > 1) {
         const items: DOMRect[] = []
+        const inverse = frame.matrix.inverse()
         for (const child of node.children) {
           const box = child.getBoundingClientRect()
           if (box.width && box.height && box.bottom > 0 && box.right > 0 &&
-              box.top < innerHeight && box.left < innerWidth && !/absolute|fixed/.test(getComputedStyle(child).position)) items.push(box)
+              box.top < innerHeight && box.left < innerWidth && !/absolute|fixed/.test(getComputedStyle(child).position)) {
+            const {width,height,center} = geometry(child)
+            const {x,y} = inverse.transformPoint({x:center.x-frame.center.x, y:center.y-frame.center.y})
+            items.push(new DOMRect(x-width/2,y-height/2,width,height))
+          }
         }
         const both = css.display.includes('grid') || css.flexWrap !== 'nowrap'
         const column = css.flexDirection.startsWith('column')
@@ -106,6 +117,7 @@ export function spacing(host: HTMLElement) {
 
   function begin(node: Editable, handle: string, start: PointerEvent) {
     const target = inspect(node)
+    const inverse = axes(node).inverse()
     const key = handle.slice('spacing-'.length)
     const previous = parseFloat(target.styles[key]) || 0
     const across = horizontal(key)
@@ -118,7 +130,8 @@ export function spacing(host: HTMLElement) {
       id: start.pointerId,
       move(event: PointerEvent, _free: boolean) {
         if (event.pointerId !== start.pointerId) return
-        const delta = across ? event.clientX - start.clientX : event.clientY - start.clientY
+        const {x,y} = inverse.transformPoint({x:event.clientX-start.clientX,y:event.clientY-start.clientY})
+        const delta = across ? x : y
         const value = Math.max(0, previous + Math.round(direction * delta))
         release?.()
         release = undefined

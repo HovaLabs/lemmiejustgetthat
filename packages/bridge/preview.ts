@@ -1,10 +1,13 @@
-import type { Edit, LinePath, Target } from '../protocol'
+import type { Edit, LinePath, Target, TextPath } from '../protocol'
 import { breakpoint } from '../resize'
 import { draftFonts } from './fonts'
 import { createLayer, isLayer, isLine } from './insert'
 import { copyNode, measureChildren, preserveLayoutSizes, releaseGroup, wrapNodes } from './structure'
 import { maxLineLength, renderStroke } from './line'
-import { rememberOrder, route, selector, textNode } from './target'
+import { asPath, renderShape, setShapeEditing, shapeOf } from './shape'
+import { rememberOrder, route, selector } from './target'
+import { directRun, replaceCopy, replayText } from './textRuns'
+import { removeTextPath, renderTextPath, staleTextPath } from './textPath'
 
 export type Editable = HTMLElement | SVGElement
 
@@ -101,10 +104,32 @@ export function preview() {
   const deleted = new Set<Editable>()
   const hidden = new Set<Editable>()
   const lines = new Map<Editable, {drawnAt: number; shape?: LinePath}>()
+  const textPaths = new Map<HTMLElement,TextPath>()
+  // Keep inspector input separate from the persisted edit list. The next
+  // committed edit replaces this temporary style during normal replay.
+  let fontPreview: {selection: Editable[]; size: number; restore: (() => void)[]} | undefined
+  function clearFontPreview() {
+    if (!fontPreview) return
+    for (const restore of fontPreview.restore.reverse()) restore()
+    fontPreview = undefined
+  }
+  function applyFontPreview(selection: Editable[], size: number) {
+    const restore = selection.map(node => styles(node,{'font-size':size+'px',transition:'none'}))
+    fontPreview = {selection, size, restore}
+  }
+  function inheritPaths(destination: Map<HTMLElement,TextPath>) {
+    return (node: Element, copy: Element) => {
+      const path = node instanceof HTMLElement && textPaths.get(node)
+      if (path && copy instanceof HTMLElement) destination.set(copy,path)
+    }
+  }
   let active: Edit[] = []
   let context = ''
 
   function reset() {
+    clearFontPreview()
+    for (const node of textPaths.keys()) removeTextPath(node)
+    textPaths.clear()
     while (undo.length) undo.pop()!()
     nodes.clear()
     missing.clear()
@@ -113,7 +138,13 @@ export function preview() {
     lines.clear()
   }
 
-  function fitLines(editing: boolean) {
+  function updateVectors(editing: boolean) {
+    // Project after typography and rich copy edits so markup stays editable
+    // and no preview children participate in selector resolution or copying.
+    for (const [node,path] of textPaths) if (node.isConnected && !isDeleted(node)) renderTextPath(node,path,editing)
+    for (const node of nodes.values()) {
+      if (shapeOf(node)) setShapeEditing(node, editing)
+    }
     for (const [node, {drawnAt, shape}] of lines) {
       node.style.setProperty('max-width', innerWidth < drawnAt ? maxLineLength(node, shape) : 'none', 'important')
       renderStroke(node, shape, editing)
@@ -130,14 +161,42 @@ export function preview() {
     fonts,
     isDeleted,
     hidden,
+    // A resize or font load can refresh the inspector mid-typing. Measure
+    // the responsive baseline so the preview never becomes its saved value.
+    readSelection<T>(read: () => T) {
+      if (!fontPreview) return read()
+      const {selection, size} = fontPreview
+      clearFontPreview()
+      try { return read() }
+      finally { applyFontPreview(selection, size) }
+    },
+    previewFontSize(selection: Editable[], size: number|null) {
+      if (size === null && !fontPreview) return
+      clearFontPreview()
+      if (size !== null && Number.isFinite(size) && size >= 1) applyFontPreview(selection, size)
+      // SVG captions mirror the styles of their HTML source runs.
+      for (const [node,path] of textPaths) renderTextPath(node,path,true)
+    },
+    dragCopy(source: Editable, undo: (()=>void)[]) {
+      // A DOM clone cannot include the projection's shadow tree. Copy the
+      // source while it is straight and restore both curves before paint.
+      const originals = [...textPaths].filter(([node]) => source.contains(node))
+      const copied = new Map<HTMLElement,TextPath>()
+      for (const [node] of originals) removeTextPath(node)
+      const copy = copyNode(source,'visual-copy-' + crypto.randomUUID(),0,0,undo,undefined,inheritPaths(copied))
+      for (const [node,path] of [...originals,...copied]) renderTextPath(node,path,true)
+      return copy
+    },
     find(target: Target) {
       const node = nodes.get(target.selector) || find(target.selector)
       return node && target.route === route() && matches(node, target) && !isDeleted(node) ? node : null
     },
     isStale() {
-      return missing.size > 0 || [...nodes.values()].some(node => !node.isConnected)
+      return missing.size > 0 || [...nodes.values()].some(node => !node.isConnected) ||
+        [...textPaths.keys()].some(staleTextPath)
     },
     update(edits: Edit[], force = false, editing = true) {
+      if (!editing) clearFontPreview()
       const page = route()
       const device = breakpoint(innerWidth)
       const relevant = edits.filter(edit => edit.target.route === page)
@@ -146,9 +205,10 @@ export function preview() {
       const next = [...relevant.filter(edit => edit.device === 'adaptive'), ...relevant.filter(edit => edit.device === device)]
       if (!force && context === page + ':' + device && active.length === next.length &&
           next.every((edit, i) => active[i].id === edit.id && JSON.stringify(active[i].change) === JSON.stringify(edit.change))) {
-        fitLines(editing)
+        updateVectors(editing)
         return
       }
+      const resizing = context !== page + ':' + device && !force ? fontPreview : undefined
       context = page + ':' + device
       active = next
       // Reuse the draft nodes so the current selection survives a replay.
@@ -178,7 +238,8 @@ export function preview() {
           if (change.kind === 'duplicate') {
             const source = nodes.get(change.source.selector)
             if (source?.parentElement && source !== document.body && matches(source, change.source)) {
-              created = copyNode(source, 'visual-edit-' + id, change.dx, change.dy, undo, node => isDeleted(node) || [...hidden].some(root => root.contains(node)))
+              created = copyNode(source, 'visual-edit-' + id, change.dx, change.dy, undo,
+                node => isDeleted(node) || [...hidden].some(root => root.contains(node)), inheritPaths(textPaths))
               if (isLine(source)) lines.set(created, {...lines.get(source), drawnAt:viewport.width})
               if (created.childElementCount) {
                 // Subsequent edits can address a descendant of a deep duplicate.
@@ -215,7 +276,8 @@ export function preview() {
             undo.push(styles(container, {position:'relative'}))
           }
           container.append(node)
-          if (container.hasAttribute('data-visual-frame') && !isLine(node)) {
+          if (change.content.kind === 'shape') renderShape(node, change.content.shape, editing)
+          if (container.hasAttribute('data-visual-frame') && !isLine(node) && !shapeOf(node)) {
             undo.push(styles(node,{position:'relative',inset:'auto','min-width':'0'}))
           }
           if (change.content.kind === 'line') lines.set(node, {drawnAt:viewport.width})
@@ -240,6 +302,15 @@ export function preview() {
           nodes.delete(target.selector)
         } else if (change.kind === 'path' && lines.has(node)) {
           lines.get(node)!.shape = change
+        } else if (change.kind === 'text-path' && node instanceof HTMLElement) {
+          if (change.path) textPaths.set(node,change.path)
+          else textPaths.delete(node)
+        } else if (change.kind === 'repeat' && shapeOf(node)) {
+          renderShape(node, {...shapeOf(node)!, repeat:change.repeat ?? undefined}, editing)
+        } else if ((change.kind === 'shape' || change.kind === 'shape-path') && shapeOf(node)) {
+          const current = shapeOf(node)!
+          const shape = change.kind === 'shape-path' ? asPath(current,change.points) : {...current,...change.properties}
+          renderShape(node, shape, editing)
         } else if (change.kind === 'style') {
           const children = change.styles.display === 'flex' && !/flex|grid/.test(getComputedStyle(node).display)
             ? measureChildren(node) : undefined
@@ -259,16 +330,19 @@ export function preview() {
           undo.push(layer(node, change.direction))
         } else if (change.kind === 'image' && node instanceof HTMLImageElement) {
           undo.push(replaceImage(node, change.src))
+        } else if (change.kind === 'rich-text') {
+          for (const el of [node,...node.querySelectorAll('*')]) rememberOrder(el)
+          if (replayText(node,change.runs,undo)) editedCopy.add(node)
+          else missing.add(id)
         } else if (change.kind === 'text') {
-          const text = textNode(node)
-          if (!text || (text.data !== target.text && !editedCopy.has(node))) {
+          const run = directRun(node)
+          if (!run || (run.text !== target.text && !editedCopy.has(node))) {
             missing.add(id)
             continue
           }
-          const before = text.data
-          text.data = change.text
-          editedCopy.add(node)
-          undo.push(() => { if (text.data === change.text) text.data = before })
+          const runs = replaceCopy([{before:run.text,text:run.text,ranges:run.ranges}], change.text)
+          if (replayText(node,runs,undo,true)) editedCopy.add(node)
+          else missing.add(id)
         } else if (change.kind === 'note') {
           notes.push({ node, text: change.text })
         } else if (change.kind === 'move') {
@@ -284,7 +358,7 @@ export function preview() {
           const nextSibling = node.nextSibling
           const point = change.position === 'inside' ? null : change.position === 'after' ? anchor.nextSibling : anchor
           destination.insertBefore(node, point)
-          if (destination !== parent && destination.hasAttribute('data-visual-frame') && !isLine(node)) {
+          if (destination !== parent && destination.hasAttribute('data-visual-frame') && !isLine(node) && !shapeOf(node)) {
             undo.push(styles(node,{position:'relative',inset:'auto',margin:'0',translate:'none','max-width':'100%'}))
           }
           undo.push(() => {
@@ -296,11 +370,12 @@ export function preview() {
           missing.add(id)
         }
       }
-      fitLines(editing)
+      updateVectors(editing)
       // Keep framework-owned nodes and their listeners intact. Apply last so
       // an earlier device-specific display override can't undo a deletion.
       for (const node of deleted) undo.push(styles(node, {display:'none'}))
       for (const node of hidden) undo.push(styles(node, {display:'none'}))
+      if (resizing) this.previewFontSize(resizing.selection.filter(node => node.isConnected), resizing.size)
       return { notes: notes.filter(({node}) => !isDeleted(node)), missing: missing.size }
     }
   }

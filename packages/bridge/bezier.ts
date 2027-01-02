@@ -5,21 +5,23 @@ const mix = (a: Point, b: Point, t: number) => ({x:a.x + (b.x - a.x) * t, y:a.y 
 const delta = (a: Point, b: Point) => ({x:a.x - b.x, y:a.y - b.y})
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 
-export function control(points: PathPoint[], i: number, side: 'in' | 'out'): Point {
+export function control(points: PathPoint[], i: number, side: 'in' | 'out', closed = false): Point {
   const anchor = points[i]
   const offset = anchor[side]
   if (offset) return {x:anchor.x + offset.x, y:anchor.y + offset.y}
-  const neighbor = points[i + (side === 'in' ? -1 : 1)]
+  const next = i + (side === 'in' ? -1 : 1)
+  const neighbor = points[closed ? (next + points.length) % points.length : next]
   return neighbor ? mix(anchor, neighbor, 1 / 3) : anchor
 }
 
-export function pathData(points: PathPoint[]) {
+export function pathData(points: PathPoint[], closed = false) {
   const xy = (p: Point) => p.x + ' ' + p.y
   let d = 'M ' + xy(points[0])
-  for (let i = 1; i < points.length; i++) {
-    d += ' C ' + xy(control(points, i - 1, 'out')) + ' ' + xy(control(points, i, 'in')) + ' ' + xy(points[i])
+  for (let i = 1; i < points.length + Number(closed); i++) {
+    const next = i % points.length
+    d += ' C ' + xy(control(points, i - 1, 'out', closed)) + ' ' + xy(control(points, next, 'in', closed)) + ' ' + xy(points[next])
   }
-  return d
+  return closed ? d + ' Z' : d
 }
 
 // De Casteljau's construction gives the point and both subcurves' controls.
@@ -32,13 +34,14 @@ function subdivide(a: Point, b: Point, c: Point, d: Point, t: number) {
   return {ab, left, point:mix(left, right, t), right, cd}
 }
 
-export function splitPath(points: PathPoint[], hit: Point): {points: PathPoint[]; index: number} | undefined {
+export function splitPath(points: PathPoint[], hit: Point, closed = false): {points: PathPoint[]; index: number} | undefined {
   let best = Infinity
   let index = -1
   let split: ReturnType<typeof subdivide> | undefined
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i], b = control(points, i, 'out')
-    const c = control(points, i + 1, 'in'), d = points[i + 1]
+  for (let i = 0; i < points.length - 1 + Number(closed); i++) {
+    const next = (i + 1) % points.length
+    const a = points[i], b = control(points, i, 'out', closed)
+    const c = control(points, next, 'in', closed), d = points[next]
     const at = (t: number) => subdivide(a, b, c, d, t)
     const error = (t: number) => distance(hit, at(t).point)
     // A looping cubic can pass close to the pointer more than once.
@@ -66,13 +69,10 @@ export function splitPath(points: PathPoint[], hit: Point): {points: PathPoint[]
   if (!split) return
   const {ab, left, point, right, cd} = split
   if (points.some(p => distance(p, point) < 2)) return
-  const a = points[index], d = points[index + 1]
-  const result = [
-    ...points.slice(0, index),
-    {...a, out:delta(ab, a)},
-    {...point, in:delta(left, point), out:delta(right, point)},
-    {...d, in:delta(cd, d)},
-    ...points.slice(index + 2)
-  ]
+  const next = (index + 1) % points.length
+  const result = points.slice()
+  result[index] = {...points[index], out:delta(ab, points[index])}
+  result[next] = {...points[next], in:delta(cd, points[next])}
+  result.splice(index + 1, 0, {...point, in:delta(left, point), out:delta(right, point)})
   return {points:result, index:index + 1}
 }

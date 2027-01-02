@@ -36,7 +36,11 @@ export function withoutEdits(edits: Edit[], remove: (edit: Edit) => boolean) {
   const removed = new Set<string>()
   return edits.filter(edit => {
     const {target,change} = edit
-    const missing = (selector:string) => removed.has(target.route + '\0' + selector.split(' > ')[0])
+    const missing = (selector:string) => {
+      // Deep copies give descendants an indexed suffix on the generated ID.
+      const root = selector.split(' > ')[0].replace(/^(#visual-edit-[a-f0-9-]{36})-\d+$/, '$1')
+      return removed.has(target.route + '\0' + root)
+    }
     const drop = remove(edit) || missing(target.selector) ||
       (change.kind === 'insert' && missing(change.container.selector)) ||
       (change.kind === 'wrap' && change.members.some(item => missing(item.selector))) ||

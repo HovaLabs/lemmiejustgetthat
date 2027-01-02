@@ -32,6 +32,17 @@ function channels(value: string) {
   return {rgb:'#' + hex(r) + hex(g) + hex(b), alpha}
 }
 
+// Restrict SVG paint to solid colors. Preserve a chosen theme variable with a
+// portable fallback, so the editor can also show a swatch outside the site.
+export function solidPaint(value: string) {
+  const token = /^var\((--[\p{L}\p{N}_-]+),\s*(.+)\)$/u.exec(value)
+  const color = token?.[2] ?? value
+  if (!CSS.supports('color', color) || /(?:var|env|attr|url)\s*\(/i.test(color)) return
+  const {rgb, alpha} = channels(color)
+  const fallback = rgb + (alpha === 255 ? '' : hex(alpha))
+  return token ? 'var(' + token[1] + ', ' + fallback + ')' : fallback
+}
+
 export function colorText(value: string) {
   if (!value || value === 'rgba(0, 0, 0, 0)') return 'transparent'
   const opaque = value.match(/^rgb\((\d+), (\d+), (\d+)\)$/)

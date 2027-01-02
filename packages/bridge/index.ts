@@ -3,15 +3,20 @@ import { arrowShortcut, canvasShortcut, isDeleteShortcut } from '../shortcuts'
 import { beginGesture, moveOffset, reorderByArrow } from './gesture'
 import { insertEdit, insertFrame, insertLine, isLine, placement } from './insert'
 import { addPoint, snapEnd, type Point } from './line'
+import { addShapePoint, beginShapePoint, beginStarAngle, shapeOf, shapePoints } from './shape'
+import { shapeDrawing } from './shapeDrawing'
+import { drawTextPath } from './drawTextPath'
+import { canCurveText, removeTextPath, textPathOf } from './textPath'
 import { overlay } from './overlay'
 import { preview, type Editable } from './preview'
-import { inspect, resetPaths, route, selector, textNode } from './target'
+import { inspect, resetPaths, route, selector } from './target'
+import { startText } from './richText'
 import { layerController } from './layerController'
 import { colorBindings, themeColors } from './colors'
 import { fontInfo, fontSample } from './fonts'
 import { alignSelection, precision } from './precision'
 import { spacing } from './spacing'
-import { canContain, copyNode, duplicateEdit, wrapEdit } from './structure'
+import { canContain, duplicateEdit, wrapEdit } from './structure'
 
 const origin = (document.currentScript as HTMLScriptElement | null)?.dataset.editorOrigin
 if (origin && window !== window.parent) connect(origin)
@@ -20,6 +25,12 @@ function connect(origin: string) {
   const post = (message: FromBridge) => parent.postMessage(message, origin)
   const warn = (message: string) => post({ type: 'warning', message })
   const ui = overlay()
+  const vector = shapeDrawing(ui.host, finishPlacement, warn)
+  const lettering = drawTextPath(ui.host,(node,path) => {
+    post({type:'drawing-text-path',active:false})
+    if (path && node.isConnected) commit(inspect(node),{kind:'text-path',path})
+    draw()
+  },warn)
   const draft = preview()
   let state: Extract<ToBridge, { type: 'sync' }> = {
     type: 'sync', edits: [], editing: false, free: false, scope: 'instance', device: 'adaptive'
@@ -35,7 +46,7 @@ function connect(origin: string) {
   let duplicate: {original: Editable[]; undo: (() => void)[]; start: PointerEvent; dx:number; dy:number} | undefined
   let gestures: ReturnType<typeof beginGesture>[] = []
   let clickOnly: Editable | null = null
-  let inline: { editor: HTMLElement; finish: (cancel: boolean) => void } | undefined
+  let inline: ReturnType<typeof startText>
   let page = route()
   let missingTimer: number | undefined
   let selectionTimer: number | undefined
@@ -46,15 +57,17 @@ function connect(origin: string) {
     else choose(node)
   }, node => { hovered = node; draw() }, () => { report(); draw() })
   layers.load()
-  const tools = precision(ui.host, node => !layers.locked(node))
+  const tools = precision(ui.host, node => !layers.locked(node) && !node.closest('[data-visual-run],[data-visual-link],[data-visual-text-path]'))
   const space = spacing(ui.host)
   const observer = new MutationObserver(() => { domChanged = true })
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true })
 
   function selectionInfo(selected: Editable) {
-    const target = inspect(selected)
-    const bindings = selection.length === 1 ? colorBindings(selected, target.styles) : undefined
-    return {target, bindings, others: selection.slice(0, -1).map(inspect)}
+    return draft.readSelection(() => {
+      const target = inspect(selected)
+      const bindings = selection.length === 1 ? colorBindings(selected, target.styles) : undefined
+      return {target, bindings, others: selection.slice(0, -1).map(inspect)}
+    })
   }
   function report() {
     clearTimeout(selectionTimer)
@@ -65,11 +78,13 @@ function connect(origin: string) {
     post({ type: 'selection', ...(selected ? selectionInfo(selected) : {target:null}) })
   }
   function choose(node: Element | null) {
+    lettering.cancel()
     selection = node instanceof HTMLElement || node instanceof SVGElement ? [node] : []
     report()
     draw()
   }
   function toggle(node: Editable) {
+    lettering.cancel()
     selection = selection.includes(node)
       ? selection.filter(item => item !== node)
       : [...selection.filter(item => !item.contains(node) && !node.contains(item)), node]
@@ -129,8 +144,9 @@ function connect(origin: string) {
 
   function draw() {
     if (!state.editing) return
-    ui.draw(selection, hovered)
-    space.draw(selection.length === 1 && !marquee && !inline ? selection[0] : null)
+    const hide = !!inline || lettering.active
+    ui.draw(hide ? [] : selection, hide ? null : hovered, state.scale)
+    space.draw(selection.length === 1 && !marquee && !hide ? selection[0] : null)
   }
 
   function moveSelection({dx, dy, shift}: Extract<ToBridge, {type:'arrow'}>) {
@@ -154,6 +170,15 @@ function connect(origin: string) {
     if (!state.editing || inline || placing || gestures.length) return
     checkPage()
     const nodes = selection.filter(node => node !== document.body && document.body.contains(node))
+    if (nodes.length === 1 && ui.editingPath(nodes[0])) {
+      const shape = shapeOf(nodes[0])!
+      const points = shapePoints(shape)
+      const index = ui.activePoint
+      if (!points[index]) return warn('Select a point to delete it, or press Esc to exit point editing.')
+      if (points.length <= 3) return warn('A closed path needs at least three points.')
+      ui.focusPoint()
+      return commit(inspect(nodes[0]), {kind:'shape-path', points:points.filter((_, i) => i !== index)})
+    }
     commitMany(nodes.map(node => ({target: inspect(node), operation: {kind: 'delete'}})))
     hovered = null
     choose(null)
@@ -162,10 +187,12 @@ function connect(origin: string) {
   function setPlacement(content: InsertContent | null) {
     if (drawing && ui.host.hasPointerCapture(drawing.id)) ui.host.releasePointerCapture(drawing.id)
     drawing = undefined
+    vector.clear()
     placing = content
     ui.sample(content)
   }
   function cancelPlacement() {
+    lettering.cancel()
     if (placing) {
       setPlacement(null)
       post({type: 'cancel-place'})
@@ -177,7 +204,9 @@ function connect(origin: string) {
   }
   function placeAt(x: number, y: number) {
     if (!placing || !state.editing || drawing) return
-    if (placing.kind === 'frame') {
+    if (placing.kind === 'shape') {
+      vector.enter(placing.shape, {x,y})
+    } else if (placing.kind === 'frame') {
       finishPlacement(insertFrame({x,y},{x,y}))
     } else if (placing.kind === 'line') {
       const half = Math.min(80, innerWidth / 4)
@@ -256,13 +285,28 @@ function connect(origin: string) {
         if (selection.length) report()
         draw()
       })
+    } else if (message.type === 'preview-font-size' && state.editing) {
+      draft.previewFontSize(selection,message.size)
+      draw()
+    } else if (message.type === 'draw-text-path') {
+      lettering.cancel()
+      if (!message.active || !state.editing) return
+      inline?.finish(false)
+      endGesture(true)
+      const node = selection[0]
+      if (selection.length !== 1 || !canCurveText(node)) return warn('Select one text block first.')
+      lettering.start(node)
+      post({type:'drawing-text-path',active:true})
+      draw()
     } else if (message.type === 'command') {
+      lettering.cancel()
       command(message.action)
     } else if (message.type === 'arrow') {
       moveSelection(message)
     } else if (message.type === 'layer-action' && state.editing) {
       layers.action(message)
     } else if (message.type === 'place' && state.editing) {
+      lettering.cancel()
       inline?.finish(false)
       endGesture(true)
       setPlacement(message.content)
@@ -273,6 +317,7 @@ function connect(origin: string) {
     } else if (message.type === 'place-center') {
       placeAt(innerWidth / 2, innerHeight / 2)
     } else if (message.type === 'flush') {
+      lettering.cancel()
       // Post any pending edits before acknowledging Apply to the parent.
       inline?.finish(false)
       endGesture(false)
@@ -311,38 +356,23 @@ function connect(origin: string) {
     }
   })
 
-  // Edit only the direct text run in a temporary inline span. Restore the same
-  // Text object before posting the edit so existing listeners and bindings survive.
-  function editCopy(node: Editable) {
+  function editCopy(node: Editable, point?: MouseEvent) {
     if (isLine(node)) return
-    const run = textNode(node)
-    if (!run) return warn('Select a single text run to edit copy, or leave an AI note.')
-    const target = inspect(node)
-    const text = run
-    const editor = document.createElement('span')
-    editor.contentEditable = 'plaintext-only'
-    editor.style.cssText = 'all:inherit!important;display:inline!important;position:static!important;padding:0!important;margin:0!important;outline:none!important;white-space:pre-wrap!important;user-select:text!important;'
-    editor.textContent = text.data
-    text.replaceWith(editor)
-    function finish(cancel = false) {
-      if (inline?.editor !== editor) return
+    // Edit the live inline runs on a straight baseline. The next sync puts
+    // them back on the curve even when the user cancels.
+    removeTextPath(node)
+    inline = startText(node,ui.host,result => {
       inline = undefined
-      // innerText picks up text-transform. Preserve the copy the user typed.
-      editor.style.setProperty('text-transform', 'none', 'important')
-      const value = editor.innerText
-      editor.replaceWith(text)
-      if (!cancel && target.text !== value && node.isConnected) commit(target, { kind: 'text', text: value })
+      if (result) commit(result.target,result.change)
       post({ type: 'typing', active: false })
       sync()
+    },point)
+    if (!inline) {
+      sync()
+      return warn('Select a text block to edit copy, or leave an AI note.')
     }
-    inline = { editor, finish }
+    draw()
     post({ type: 'typing', active: true })
-    editor.addEventListener('blur', () => finish(), { once: true })
-    editor.focus({ preventScroll: true })
-    const range = document.createRange()
-    range.selectNodeContents(editor)
-    window.getSelection()?.removeAllRanges()
-    window.getSelection()?.addRange(range)
   }
 
   function endGesture(cancel: boolean) {
@@ -374,7 +404,8 @@ function connect(origin: string) {
   }
 
   function insideEditor(event: Event) {
-    return inline && event.target instanceof Node && inline.editor.contains(event.target)
+    return inline && (event.composedPath().includes(inline.bar) ||
+      event.target instanceof Node && inline.editor.contains(event.target))
   }
   function block(event: Event) {
     event.stopImmediatePropagation()
@@ -384,7 +415,8 @@ function connect(origin: string) {
     const el = event.target
     if (!(el instanceof HTMLElement || el instanceof SVGElement) || el === document.body ||
         el === document.documentElement || el === ui.host) return null
-    const item = el instanceof SVGElement && el.ownerSVGElement || el
+    const owner = el.closest('[data-visual-text-path]') ?? el.closest('[data-visual-link]') ?? el.closest('[data-visual-run]')
+    const item = owner?.parentElement || el instanceof SVGElement && el.ownerSVGElement || el
     const group = item.closest<HTMLElement>('[data-visual-group]')
     const node = group && !(event instanceof MouseEvent && (event.metaKey || event.ctrlKey)) ? group : item
     return layers.locked(node) ? null : node
@@ -405,7 +437,7 @@ function connect(origin: string) {
   window.addEventListener('contextmenu', event => {
     if (!state.editing || insideEditor(event)) return
     checkPage()
-    if (placing) {
+    if (placing || lettering.active) {
       block(event)
       cancelPlacement()
       return
@@ -420,10 +452,15 @@ function connect(origin: string) {
   window.addEventListener('pointerdown', event => {
     if (!state.editing || event.button !== 0 || !event.isPrimary || insideEditor(event)) return
     checkPage()
+    if (lettering.active) {
+      block(event)
+      return lettering.down(event)
+    }
     if (placing) {
       block(event)
       window.focus()
-      if (placing.kind === 'line' || placing.kind === 'frame') {
+      if (placing.kind === 'shape' && vector.down(placing.shape, event, state.scale)) return
+      if (placing.kind === 'line' || placing.kind === 'frame' || placing.kind === 'shape') {
         drawing = {id:event.pointerId, start:{x:event.clientX, y:event.clientY}}
         ui.host.setPointerCapture(event.pointerId)
       } else placeAt(event.clientX, event.clientY)
@@ -443,7 +480,7 @@ function connect(origin: string) {
     // starts a marquee. The selected container and its label remain draggable.
     if (!fromOverlay && event.pointerType !== 'touch' && (!node ||
         (!state.free && !event.altKey && canContain(node) && node.childElementCount &&
-          !node.hasAttribute('data-visual-group') && !selection.includes(node)))) {
+          !node.hasAttribute('data-visual-group') && textPathOf(node)?.type !== 'circle' && !selection.includes(node)))) {
       marquee = {start:event, node:node ?? null, initial:selection, moved:false}
       hovered = null
       window.focus()
@@ -457,7 +494,7 @@ function connect(origin: string) {
     // A drag from any member moves the group. A click selects just that item.
     clickOnly = !fromOverlay && node && selection.length > 1 && event.pointerType !== 'touch' &&
       selection.some(item => item.contains(node)) ? node : null
-    if (node && isLine(node) && !clickOnly && selection.length <= 1) {
+    if (node && (isLine(node) || ui.editingPath(node)) && !clickOnly && selection.length <= 1) {
       const index = (event.composedPath()[0] as HTMLElement).dataset.point
       ui.focusPoint(index === undefined ? -1 : Number(index))
       if (fromOverlay) draw()
@@ -468,18 +505,26 @@ function connect(origin: string) {
       draw()
     }
     // On a touchscreen, allow ordinary page scrolling. Drag via the selection label.
-    if (!node || (event.pointerType === 'touch' && !handle)) {
+    if (!node || (event.pointerType === 'touch' && !handle && textPathOf(node)?.type !== 'circle')) {
       report()
       return
     }
-    if (handle && handle.startsWith('spacing-')) {
+    if (handle && handle.startsWith('text-path-') && textPathOf(node)) {
+      gestures = [ui.beginTextPath(node,inspect(node),handle,event)]
+    } else if (handle === 'star-angle' && shapeOf(node)?.type === 'star') {
+      gestures = [beginStarAngle(node, inspect(node), event)]
+    } else if (handle && ui.editingPath(node) && /^(point|control)-/.test(handle)) {
+      gestures = [beginShapePoint(node, inspect(node), handle, event)]
+    } else if (handle && handle.startsWith('repeat-') && shapeOf(node)?.repeat) {
+      gestures = [ui.beginRepeat(node,inspect(node),handle,event)]
+    } else if (handle && handle.startsWith('spacing-')) {
       gestures = [space.begin(node,handle,event)]
     } else {
       if (event.altKey && (!handle || handle === 'move')) {
         if (!canDuplicate()) return report()
         const undo: (() => void)[] = []
         duplicate = {original:selection, undo, start:event, dx:0, dy:0}
-        selection = selection.map(item => copyNode(item, 'visual-copy-' + crypto.randomUUID(), 0, 0, undo))
+        selection = selection.map(item => draft.dragCopy(item,undo))
       }
       tools.startDrag(selection,handle || 'move',event,state.scale)
       gestures = selection.map(item => beginGesture(item, inspect(item), handle || 'move', event, ui.guide))
@@ -490,8 +535,15 @@ function connect(origin: string) {
 
   window.addEventListener('pointermove', event => {
     if (!state.editing || inline) return
+    if (lettering.active) {
+      block(event)
+      return lettering.move(event)
+    }
     if (placing) {
-      if (placing.kind === 'line' || placing.kind === 'frame') {
+      if (placing.kind === 'shape') {
+        block(event)
+        vector.move(placing.shape, event, drawing?.start, state.scale)
+      } else if (placing.kind === 'line' || placing.kind === 'frame') {
         block(event)
         if (drawing?.id === event.pointerId) {
           const {x,y} = drawing.start
@@ -534,6 +586,10 @@ function connect(origin: string) {
   }, true)
   for (const type of ['pointerup', 'pointercancel'] as const) {
     window.addEventListener(type, event => {
+      if (lettering.active) {
+        block(event)
+        return type === 'pointercancel' ? lettering.cancel() : lettering.up(event)
+      }
       if (marquee?.start.pointerId === event.pointerId) {
         block(event)
         if (type === 'pointercancel') return endGesture(true)
@@ -549,10 +605,14 @@ function connect(origin: string) {
         } else choose(node)
         return
       }
-      if (drawing?.id === event.pointerId && (placing?.kind === 'line' || placing?.kind === 'frame')) {
+      if (drawing?.id === event.pointerId && (placing?.kind === 'line' || placing?.kind === 'frame' || placing?.kind === 'shape')) {
         block(event)
         if (type === 'pointercancel') return cancelPlacement()
         const {start} = drawing
+        if (placing.kind === 'shape') {
+          drawing = undefined
+          return vector.up(placing.shape, event, start, state.scale)
+        }
         if (placing.kind === 'frame') return finishPlacement(insertFrame(start,{x:event.clientX,y:event.clientY}))
         const end = snapEnd(start, event, event.shiftKey)
         if (Math.hypot(end.x - start.x, end.y - start.y) < 3) return setPlacement(placing)
@@ -575,13 +635,24 @@ function connect(origin: string) {
       const selected = selection.length === 1 && selection[0]
       if (type === 'dblclick' && selected && event instanceof MouseEvent && !event.shiftKey) {
         report()
-        if (isLine(selected)) {
+        if (shapeOf(selected)) {
+          if (!ui.editingPath(selected)) {
+            ui.editPath(selected)
+            draw()
+          } else {
+            const split = addShapePoint(selected, event)
+            if (split) {
+              ui.focusPoint(split.index)
+              commit(inspect(selected), split.change)
+            }
+          }
+        } else if (isLine(selected)) {
           const split = addPoint(selected, event)
           if (split) {
             ui.focusPoint(split.index)
             commit(inspect(selected), split.change)
           }
-        } else editCopy(selected)
+        } else editCopy(selected,event)
       }
     }, true)
   }
@@ -591,6 +662,11 @@ function connect(origin: string) {
   }, true)
   window.addEventListener('keydown', event => {
     if (!state.editing || event.isComposing) return
+    if (lettering.active) {
+      block(event)
+      if (event.key === 'Escape') lettering.cancel()
+      return
+    }
     if (placing && (event.key === 'Escape' || event.key === 'Enter')) {
       block(event)
       if (event.key === 'Escape') cancelPlacement()
@@ -598,11 +674,9 @@ function connect(origin: string) {
       return
     }
     if (inline) {
+      if (event.composedPath().includes(inline.bar)) return
       event.stopImmediatePropagation()
-      if (event.key === 'Escape' || (event.key === 'Enter' && !event.shiftKey)) {
-        event.preventDefault()
-        inline.finish(event.key === 'Escape')
-      }
+      inline.keydown(event)
       return
     }
     const selected = selection.at(-1)
@@ -623,13 +697,20 @@ function connect(origin: string) {
     } else if (event.key === 'Escape') {
       block(event)
       endGesture(true)
+      if (selected && ui.editingPath(selected)) {
+        ui.editPath()
+        return draw()
+      }
       choose(null)
     } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
       block(event)
       post({ type: event.shiftKey ? 'redo' : 'undo' })
     } else if (selected && event.key === 'Enter') {
       block(event)
-      if (selection.length === 1) editCopy(selected)
+      if (selection.length === 1 && shapeOf(selected)) {
+        ui.editPath(ui.editingPath(selected) ? undefined : selected)
+        draw()
+      } else if (selection.length === 1) editCopy(selected)
     } else if (selected && arrow) {
       block(event)
       moveSelection(arrow)
@@ -637,6 +718,9 @@ function connect(origin: string) {
   }, true)
 
   window.addEventListener('scroll', draw, true)
+  document.fonts.addEventListener('loadingdone', () => {
+    if (state.edits.some(edit => edit.change.kind === 'text-path')) sync()
+  })
   window.addEventListener('resize', () => {
     sync()
     if (selection.length) report()

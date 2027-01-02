@@ -1,4 +1,5 @@
 import type { LinePath, PathPoint } from '../protocol'
+import { axes } from './geometry'
 import { control, pathData, splitPath } from './bezier'
 
 export type Point = { x: number; y: number }
@@ -81,12 +82,13 @@ export function addPoint(node: Element, pointer: Point) {
   if (split) return {index:split.index, change:{kind:'path' as const, width, points:split.points}}
 }
 
-export function dragPoint(frame: ReturnType<typeof lineFrame>, index: number, side: 'in' | 'out' | undefined,
-  dx: number, dy: number, independent: boolean, snap: boolean): LinePath {
+export function dragPoint(frame: Pick<ReturnType<typeof lineFrame>, 'matrix' | 'width' | 'points'>,
+  index: number, side: 'in' | 'out' | undefined, dx: number, dy: number,
+  independent: boolean, snap: boolean, closed = false): LinePath {
   const {matrix, width, points} = frame
   const anchor = points[index]
-  const origin = matrix.transformPoint(side ? control(points, index, side) : anchor)
-  const fixed = side ? anchor : points[index === 0 ? 1 : index - 1]
+  const origin = matrix.transformPoint(side ? control(points, index, side, closed) : anchor)
+  const fixed = side ? anchor : points[index === 0 ? (closed ? points.length - 1 : 1) : index - 1]
   const next = snapEnd(matrix.transformPoint(fixed), {x:origin.x + dx, y:origin.y + dy}, snap)
   const {x, y} = matrix.inverse().transformPoint(next)
   const point = {...anchor}
@@ -95,9 +97,9 @@ export function dragPoint(frame: ReturnType<typeof lineFrame>, index: number, si
     point[side] = offset
     // Preserve a smooth tangent while keeping the other handle's reach.
     // Option/Alt breaks the tangent for a sharp turn.
-    if (!independent && index > 0 && index < points.length - 1) {
+    if (!independent && (closed || (index > 0 && index < points.length - 1))) {
       const other = side === 'in' ? 'out' : 'in'
-      const opposite = control(points, index, other)
+      const opposite = control(points, index, other, closed)
       const length = Math.hypot(offset.x, offset.y)
       if (length > 0) {
         const ratio = Math.hypot(opposite.x - anchor.x, opposite.y - anchor.y) / length
@@ -117,7 +119,7 @@ export function maxLineLength(node: Element, shape?: LinePath) {
   const rect = node.getBoundingClientRect()
   const x = rect.left + rect.width / 2
   const css = getComputedStyle(node)
-  const matrix = new DOMMatrixReadOnly(css.transform)
+  const matrix = axes(node)
   const radius = parseFloat(css.height) / 2
   let limit = Infinity
   // A cubic stays inside the convex hull of its anchors and control points.

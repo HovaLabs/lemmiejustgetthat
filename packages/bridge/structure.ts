@@ -1,6 +1,10 @@
 import type { Change, Edit, Target } from '../protocol'
+import { transformOf, transformStyle } from '../transforms'
+import { axes, borderSize } from './geometry'
+import { copyFormatting } from './textRuns'
 import { isLine, markLayer } from './insert'
 import { createStroke, lineFrame, renderStroke } from './line'
+import { renderShape, shapeOf } from './shape'
 import { styles, type Editable } from './preview'
 import { moveOffset } from './gesture'
 import { inspect, rememberOrder } from './target'
@@ -54,7 +58,7 @@ export function canContain(node: Element) {
 // Use the source's rendered subtree, never serialized page markup supplied in a draft.
 // The copy is a visual preview. Keep IDs unique, including references inside copied SVGs.
 export function copyNode(source: Editable, id: string, dx: number, dy: number, undo: Undo[],
-    exclude: (node: Element) => boolean = () => false) {
+    exclude: (node: Element) => boolean = () => false, copiedNode?: (original: Element, copy: Element) => void) {
   const parent = source.parentElement!
   const box = source.getBoundingClientRect()
   const css = getComputedStyle(source)
@@ -62,12 +66,18 @@ export function copyNode(source: Editable, id: string, dx: number, dy: number, u
   const width = css.width === 'auto' ? box.width + 'px' : css.width
   const height = css.height === 'auto' ? box.height + 'px' : css.height
   const copy = source.cloneNode(true) as Editable
+  copiedNode?.(source, copy)
   // Visibility edits are applied last during replay. Exclude those descendants
   // explicitly so copying a card cannot resurrect its hidden controls.
   const children = [...copy.querySelectorAll('*')]
   for (const [i, original] of [...source.querySelectorAll('*')].entries()) {
+    copyFormatting(original,children[i])
+    copiedNode?.(original,children[i])
     if (exclude(original) || original.hasAttribute('data-visual-spacer')) children[i].remove()
-    else if (isLine(original) && children[i] instanceof HTMLElement) {
+    else if (shapeOf(original)) {
+      markLayer(children[i])
+      renderShape(children[i], shapeOf(original)!)
+    } else if (isLine(original) && children[i] instanceof HTMLElement) {
       const stroke = children[i] as HTMLElement
       markLayer(stroke,true)
       createStroke(stroke)
@@ -96,6 +106,7 @@ export function copyNode(source: Editable, id: string, dx: number, dy: number, u
   }
   copy.id = id
   markLayer(copy, isLine(source))
+  if (shapeOf(source)) renderShape(copy, shapeOf(source)!)
   if (isLine(source) && copy instanceof HTMLElement) {
     createStroke(copy)
     renderStroke(copy, lineFrame(source).shape)
@@ -112,14 +123,15 @@ export function copyNode(source: Editable, id: string, dx: number, dy: number, u
   styles(copy,Object.fromEntries(Object.entries(look).filter(([key,value]) =>
     value && copied.getPropertyValue(key) !== value)))
   const at = copy.getBoundingClientRect()
-  styles(copy, {left:box.left + dx - at.left + 'px', top:box.top + dy - at.top + 'px'})
+  const offset = axes(parent).inverse().transformPoint({x:box.left + dx - at.left,y:box.top + dy - at.top})
+  styles(copy, {left:offset.x + 'px',top:offset.y + 'px'})
   return copy
 }
 
 const appearanceKeys = [
   'color','font-family','font-size','font-weight','font-style','line-height','letter-spacing','text-align',
   'text-decoration','text-transform','white-space','background-color','border-radius','box-shadow','object-fit',
-  'padding','border','opacity','transform','align-items','justify-content','flex-direction','gap'
+  'padding','border','opacity','transform','rotate','scale','align-items','justify-content','flex-direction','gap'
 ]
 
 function contentWidth(node: Element) {
@@ -130,8 +142,7 @@ function contentWidth(node: Element) {
 function layoutSize(node: Editable) {
   const box = node.getBoundingClientRect()
   // A transform changes painted bounds but not the size of the flex item.
-  const transformed = node instanceof HTMLElement && getComputedStyle(node).transform !== 'none'
-  return {node, box, width:transformed ? node.offsetWidth : box.width, height:transformed ? node.offsetHeight : box.height}
+  return {node, box, ...borderSize(node,box)}
 }
 
 export function measureChildren(container: Editable) {
@@ -174,11 +185,10 @@ export function preserveLayoutSizes(container: Editable, original: ReturnType<ty
 function measure(node: Editable) {
   const css = getComputedStyle(node)
   const size = layoutSize(node)
-  const {box} = size
   const look = Object.fromEntries(appearanceKeys.map(name => [name,css.getPropertyValue(name)]))
   const slot = {
     display:css.display === 'inline' ? 'inline-block' : 'block',
-    width:box.width+'px', height:css.display === 'inline' && css.lineHeight !== 'normal' ? css.lineHeight : box.height+'px',
+    width:size.width+'px', height:css.display === 'inline' && css.lineHeight !== 'normal' ? css.lineHeight : size.height+'px',
     'vertical-align':css.display === 'inline' ? 'top' : css.verticalAlign, margin:css.margin, flex:css.flex,
     'grid-area':css.gridArea, 'align-self':css.alignSelf, order:css.order
   }
@@ -227,7 +237,8 @@ export function wrapNodes(nodes: Editable[], wrap: Wrap, id: string, undo: Undo[
     position:floating ? 'absolute' : 'relative', 'box-sizing':'border-box', width, 'max-width':'100%',
     ...(span ? {'grid-column':'1 / -1'} : {}),
     margin:'0', padding:'0', ...(floating ? {left:'0px',top:'0px'} : {}),
-    ...(group ? {display:'block',height:box.height+'px','z-index':'1','pointer-events':'none'} :
+    ...(group ? {display:'block',height:box.height+'px','z-index':'1','pointer-events':'none',
+      transform:'none', rotate:'none', scale:'none', translate:'none'} :
       {display:'flex','flex-direction':wrap.layout,'align-items':'flex-start',gap:wrap.gap+'px','flex-wrap':'wrap'})
   }))
   parent.insertBefore(wrapper, anchor)
@@ -244,11 +255,11 @@ export function wrapNodes(nodes: Editable[], wrap: Wrap, id: string, undo: Undo[
     wrapper.append(node)
     const css = getComputedStyle(node)
     const inherited = Object.fromEntries(Object.entries(look).filter(([k,v]) => css.getPropertyValue(k) !== v))
-    const transformed = look.transform !== 'none'
+    const transformed = look.transform !== 'none' || look.rotate !== 'none' || look.scale !== 'none'
     undo.push(styles(node, group ? {
       ...inherited,position:'absolute', margin:'0', inset:'auto', top:rect.top-box.y+'px', left:rect.left-box.x+'px',
-      'pointer-events':isLine(node) ? 'none' : 'auto', ...(item.inline && !transformed ? {'line-height':rect.height+'px'} : {}),
-      width:(transformed ? item.width : rect.width)+'px', height:(transformed ? item.height : rect.height)+'px',
+      'pointer-events':isLine(node) || shapeOf(node) ? 'none' : 'auto', ...(item.inline && !transformed ? {'line-height':rect.height+'px'} : {}),
+      width:item.width+'px', height:item.height+'px',
       'box-sizing':'border-box', translate:'none'
     } : {...inherited,position:'relative',inset:'auto',margin:'0',translate:'none','min-width':'0','max-width':'100%'}))
   }
@@ -273,6 +284,7 @@ export function releaseGroup(wrapper: Editable, restore: Undo[], undo: Undo[]) {
   const children = [...wrapper.children].filter((n): n is Editable => n instanceof HTMLElement || n instanceof SVGElement)
   const positions = children.map(node => node.getBoundingClientRect())
   const group = wrapper.hasAttribute('data-visual-group')
+  const parentTransform = transformOf(inspect(wrapper))
   const saved = [wrapper,...children].map(node => ({node, style:node.getAttribute('style')}))
   for (const step of restore.toReversed()) step()
   const anchor = next?.parentNode === parent ? next : null
@@ -285,7 +297,20 @@ export function releaseGroup(wrapper: Editable, restore: Undo[], undo: Undo[]) {
       else node.setAttribute('style',style)
     }
   })
-  if (group) children.forEach((node,i) => {
+  if (!group) return
+  const {angle,sx,sy} = parentTransform
+  if (angle || sx !== 1 || sy !== 1) {
+    // A reflected group reverses the direction of each child's rotation.
+    // Apply all transforms before measuring the final position corrections.
+    for (const node of children) {
+      const target = inspect(node)
+      const child = transformOf(target)
+      undo.push(styles(node,transformStyle(target,{
+        angle:angle + (sx*sy < 0 ? -child.angle : child.angle), sx:sx*child.sx, sy:sy*child.sy
+      })))
+    }
+  }
+  children.forEach((node,i) => {
     const target = inspect(node)
     const dx = positions[i].x - target.box.x, dy = positions[i].y - target.box.y
     if (Math.abs(dx) + Math.abs(dy) > .1) undo.push(styles(node,moveOffset(node,target,dx,dy)))

@@ -3,8 +3,8 @@ import {IconButton} from '@astryxdesign/core/IconButton'
 import {HStack} from '@astryxdesign/core/Layout'
 import {useTreeFocus} from '@astryxdesign/core/hooks'
 import {
-  Box, ChevronRight, ChevronsDownUp, ChevronsUpDown, Component, Eye, EyeOff, Frame, Group,
-  Image, Link, Lock, LockOpen, MousePointerClick, Pencil, Search, Slash, Type, X,
+  Box, Circle, PenTool, Pentagon, RectangleHorizontal, ChevronRight, ChevronsDownUp, ChevronsUpDown, Component, Eye, EyeOff, Frame, Group,
+  Image, Link, Lock, LockOpen, MousePointerClick, Pencil, Search, Slash, Star, Type, X,
 } from 'lucide-react'
 import type {LayerNode, Target, ToBridge} from '../../protocol'
 import './layers.css'
@@ -37,6 +37,11 @@ function iconFor({tag, source}: LayerNode) {
   if (tag === 'frame') return Frame
   if (tag === 'group') return Group
   if (tag === 'line') return Slash
+  if (tag === 'rectangle') return RectangleHorizontal
+  if (tag === 'circle') return Circle
+  if (tag === 'polygon') return Pentagon
+  if (tag === 'star') return Star
+  if (tag === 'path') return PenTool
   if (tag === 'img' || tag === 'svg' || tag === 'video') return Image
   if (tag === 'a') return Link
   if (tag === 'button' || tag === 'input') return MousePointerClick

@@ -217,6 +217,7 @@ details[open] summary::after {transform:rotate(45deg)}
   .canvas,aside,.selection,.copy,.properties,.history article,.palette,.toggle,.apply {border:1px solid}
 }
 .studio legend {text-transform:capitalize;color:var(--ink);margin-bottom:.4rem}
+.vector-paint .paint-field {flex:1;min-width:0}
 .pair, .sides {display:grid;grid-template-columns:1fr 1fr;gap:var(--spacing-2)}
 .pair > * {min-width:0;flex:1}
 .sides {grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -268,7 +269,7 @@ details[open] summary::after {transform:rotate(45deg)}
 @media(max-width:70rem) {
   .save {display:none}
 }
-@container (max-width:40rem) {
+@container (max-width:50rem) {
   .palette .tool b {display:none}
   .palette .tool:has(b) {padding:0}
 }
@@ -325,7 +326,7 @@ details[open] summary::after {transform:rotate(45deg)}
   .framebar {grid-template-columns:minmax(0,1fr) auto auto}
 }
 @container (max-width:23rem) {
-  .palette .tool {min-width:1.95rem}
+  .palette .tool {min-width:min(1.95rem, (100cqw - var(--spacing-2)) / 9)}
   .palette {gap:0}
   .device small,.scale span {display:none}
 }

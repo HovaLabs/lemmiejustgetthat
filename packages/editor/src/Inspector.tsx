@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Button } from '@astryxdesign/core/Button'
 import { HStack, VStack } from '@astryxdesign/core/Layout'
 import { IconButton } from '@astryxdesign/core/IconButton'
@@ -6,13 +6,19 @@ import {
   AlignHorizontalJustifyStart, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd,
   AlignVerticalJustifyStart, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd,
   AlignHorizontalSpaceBetween, AlignVerticalSpaceBetween, ArrowRight, ArrowDown, Copy, Group as GroupIcon,
-  LayoutGrid, Ungroup, WrapText, CornerLeftUp, ImageUp, MessageSquarePlus, RotateCcw, Trash2
+  LayoutGrid, Ungroup, WrapText, CircleOff, Plus, CornerLeftUp, ImageUp, MessageSquarePlus, RotateCcw, Trash2
 } from 'lucide-react'
-import { ColorPicker, colorText } from './ColorPicker'
+import { defaultPaint, shapeNames } from './Shapes'
+import { changeStarCount, maxTipAngle } from '../../star.mjs'
+import { ColorPicker, colorText, solidPaint } from './ColorPicker'
 import { FontPicker } from './FontPicker'
 import './layout.css'
-import type { CanvasCommand, Change, ColorBindings, Device, Edit, Scope, Target } from '../../protocol'
+import type { CanvasCommand, Change, ColorBindings, Device, Edit, Scope, Shape, ShapeProperties, Target } from '../../protocol'
 import { resizeBox, resizeTextBox } from '../../resize'
+import { displayedSize, scaleGroup } from '../../transforms'
+import { TransformControls } from './TransformControls'
+import { CreateRepeat, RepeatControls } from './RepeatControls'
+import { TextPathControls } from './TextPathControls'
 
 type Commit = (change: Change) => void
 type Properties = {
@@ -20,9 +26,12 @@ type Properties = {
   bindings: ColorBindings
   edits: Edit[]
   commit: Commit
+  previewFontSize: (size:number|null) => void
   command: (action: CanvasCommand) => void
   reset: () => void
   selectParent: () => void
+  drawTextPath: () => void
+  drawingTextPath: boolean
   replaceImage: () => void
   scope: Scope
   setScope: (scope: Scope) => void
@@ -40,18 +49,26 @@ export function Select<T extends string>({label, values, value, onChange}: {
   </label>
 }
 
-export function Field({label, value, save, type = 'text', min, max, placeholder, className}: {
+export function Field({label, value, save, type = 'text', min, max, placeholder, className, preview}: {
   label: string, value: string, save: (value: string) => void, type?: 'text' | 'number' | 'area',
-  min?: number, max?: number, placeholder?: string, className?: string
+  min?: number, max?: number, placeholder?: string, className?: string, preview?: (value:string|null) => void
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const input = {
     'aria-label': label,
     value: draft ?? value,
     placeholder,
-    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value),
+    onChange(event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) {
+      const next = event.target.value
+      setDraft(next)
+      preview?.(next === value ? null : next)
+    },
     onKeyDown(event: React.KeyboardEvent) {
-      if (event.key === 'Escape') { event.preventDefault(); setDraft(null) }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setDraft(null)
+        preview?.(null)
+      }
       if (event.key === 'Enter' && (type !== 'area' || event.metaKey || event.ctrlKey)) {
         event.preventDefault()
         const field = event.currentTarget as HTMLElement
@@ -61,7 +78,7 @@ export function Field({label, value, save, type = 'text', min, max, placeholder,
     onBlur() {
       if (draft === null) return
       setDraft(null)
-      if (draft === value) return
+      if (draft === value) return preview?.(null)
       if (type === 'number') {
         if (!draft || !Number.isFinite(+draft)) return
         save(String(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, +draft))))
@@ -84,6 +101,57 @@ function Group({label, children, collapsed}: {label: string, children: ReactNode
 
 const matches = (a: Target, b: Target) => a.selector === b.selector && a.route === b.route
 const rounded = (value: number) => Number.isFinite(value) ? String(Math.round(value * 100) / 100) : ''
+
+function FontSize({value, commit, previewFontSize}: Pick<Properties,'commit'|'previewFontSize'> & {value:string|null}) {
+  // Selection changes can unmount the input without a blur event.
+  useEffect(() => () => previewFontSize(null),[previewFontSize])
+  return <Field label="Font size" type="number" min={1} placeholder={value === null ? 'Mixed' : 'Auto'}
+    value={rounded(parseFloat(value ?? ''))}
+    preview={v => previewFontSize(v && Number.isFinite(+v) ? Math.max(1,+v) : null)}
+    save={v => commit({kind:'style',styles:{'font-size':v + 'px'}})}/>
+}
+
+function ShapePaint({property, value, save}: {
+  property: 'fill' | 'stroke', value: string, save: (value: string) => void
+}) {
+  const [previous, setPrevious] = useState(defaultPaint[property])
+  const disabled = value === 'none'
+  const label = property === 'fill' ? 'Fill color' : 'Stroke color'
+  const action = (disabled ? 'Add ' : 'No ') + property
+  const token = /^var\((--[^,]+), (.+)\)$/.exec(value)
+  function change(input: string) {
+    const paint = input.trim() === 'none' ? 'none' : solidPaint(input.trim())
+    if (paint && paint !== value) {
+      if (paint === 'none') setPrevious(value)
+      save(paint)
+    }
+  }
+  return <HStack gap={1} vAlign="end" className="vector-paint">
+    <ColorPicker label={label} color={disabled ? 'transparent' : token?.[2] ?? value} save={change}>
+      <Field label={label} value={token?.[1] ?? value} save={change}/>
+    </ColorPicker>
+    <IconButton label={action} tooltip={action} size="sm" variant="ghost"
+      icon={disabled ? <Plus size={16}/> : <CircleOff size={16}/>}
+      onClick={() => change(disabled ? previous : 'none')}/>
+  </HStack>
+}
+
+function ShapeControl({shape, commit, opacity}: {shape: Shape, commit: Commit, opacity: string}) {
+  const update = (properties: ShapeProperties) => commit({kind:'shape', properties})
+  return <Group label="Fill and stroke">
+    <ShapePaint property="fill" value={shape.fill} save={fill => update({fill})}/>
+    <ShapePaint property="stroke" value={shape.stroke} save={stroke => update({stroke})}/>
+    <HStack className="pair">
+      <Field label="Stroke width" type="number" min={0} value={rounded(shape.strokeWidth)}
+        save={v => update({strokeWidth:+v})}/>
+      <Opacity value={opacity} commit={commit}/>
+    </HStack>
+    {shape.type === 'rectangle' && <Field label="Corner radius" type="number" min={0}
+      value={rounded(shape.radius ?? 0)} save={v => update({radius:+v})}/>}
+    {shape.type === 'polygon' && <Field label="Sides" type="number" min={3} max={100}
+      value={String(shape.sides)} save={v => update({sides:Math.round(+v)})}/>}
+  </Group>
+}
 
 function ImageControl({target, commit, replaceImage}: Pick<Properties, 'target' | 'commit' | 'replaceImage'>) {
   const position = target.styles['object-position']?.split(' ') ?? []
@@ -165,7 +233,7 @@ function Sizing({target, style}: {target: Target, style: ApplyStyle}) {
     if (value === 'fill') {
       patch[axis] = axis === main ? 'auto' : '100%'
       patch['min-' + axis] = '0'
-    } else if (value === 'fixed') patch[axis] = target.box[axis] + 'px'
+    } else if (value === 'fixed') patch[axis] = displayedSize(target)[axis] + 'px'
     else patch[axis] = value === 'hug' ? 'fit-content' : 'auto'
     style(patch)
   }
@@ -262,8 +330,8 @@ function AutoLayout({target, style}: {target: Target, style: ApplyStyle}) {
   </Group>
 }
 
-export function MultiInspector({targets, commit, command, device, setDevice, deselect, remove}:
-  Pick<Properties, 'commit' | 'command' | 'device' | 'setDevice'> & {
+export function MultiInspector({targets, commit, command, device, setDevice, deselect, remove, previewFontSize}:
+  Pick<Properties, 'commit' | 'command' | 'device' | 'setDevice' | 'previewFontSize'> & {
     targets: Target[], deselect: () => void, remove: () => void
   }) {
   const shared = (property: string) => {
@@ -292,9 +360,7 @@ export function MultiInspector({targets, commit, command, device, setDevice, des
       <Opacity value={shared('opacity')} commit={commit}/>
       {targets.every(target => target.isTextBox) && <>
         <FontPicker stack={shared('font-family')}/>
-        <Field label="Font size" type="number" min={1}
-          placeholder="Mixed" value={rounded(parseFloat(shared('font-size') ?? ''))}
-          save={v => commit({kind:'style', styles:{'font-size': v + 'px'}})}/>
+        <FontSize value={shared('font-size')} {...{commit,previewFontSize}}/>
       </>}
     </Group>
     <section className="reset">
@@ -303,18 +369,21 @@ export function MultiInspector({targets, commit, command, device, setDevice, des
   </>
 }
 
-export function Inspector({target, bindings, edits, commit, command, reset, selectParent, replaceImage, scope, setScope, device, setDevice}: Properties) {
+export function Inspector({target, bindings, edits, commit, command, reset, selectParent, replaceImage, scope, setScope, device, setDevice, drawTextPath, drawingTextPath, previewFontSize}: Properties) {
   const s = target.styles
   const image = target.tag === 'img'
+  const dimensions = displayedSize(target)
+  const local = target.localSize ? {...target,box:{...target.box,...target.localSize}} : target
   const style = (styles: Record<string, string>) => commit({kind:'style', styles})
   const size = (label: string, prop: string, initial?: number, min = 0) =>
     <Field key={prop} label={label} type="number" min={min}
       value={rounded(initial ?? parseFloat(s[prop]))} placeholder="Auto"
       save={n => {
         if (target.pathLength && prop === 'width') style({width:parseFloat(s.width) * +n / target.pathLength + 'px'})
-        else if (image && prop === 'width') style(resizeBox(target, +n, target.box.height))
-        else if (image && prop === 'height') style(resizeBox(target, target.box.width, +n))
-        else if (target.isTextBox && prop === 'width') style(resizeTextBox(target, +n))
+        else if (group && (prop === 'width' || prop === 'height')) style(scaleGroup(target,+n / Math.max(.01,dimensions[prop])))
+        else if (image && prop === 'width') style(resizeBox(local, +n, dimensions.height))
+        else if (image && prop === 'height') style(resizeBox(local, dimensions.width, +n))
+        else if (target.isTextBox && prop === 'width') style(resizeTextBox(local, +n))
         else style({[prop]: n + 'px'})
       }}/>
   const color = (label: string, prop: string) => {
@@ -327,18 +396,21 @@ export function Inspector({target, bindings, edits, commit, command, reset, sele
     </ColorPicker>
   }
   const changed = edits.some(edit => matches(edit.target, target))
+  const beforeTransform = edits.find(edit => matches(edit.target,target) && (edit.device === 'adaptive' || edit.device === device) &&
+    edit.change.kind === 'style' && ('rotate' in edit.change.styles || 'scale' in edit.change.styles))?.target
   const creation = edits.find(edit => matches(edit.target, target) &&
     ['insert', 'wrap', 'duplicate'].includes(edit.change.kind))?.change
   const added = creation?.kind === 'insert'
   const duplicate = creation?.kind === 'duplicate'
   const line = target.isLine || (added && creation.content.kind === 'line')
+  const shape = target.shape
   const frame = target.structure === 'frame'
   const group = target.structure === 'group'
-  const layout = !image && !line && /flex|grid/.test(s.display)
-  const title = line ? 'Line' : group ? 'Group' : frame ? 'Frame' :
+  const layout = !image && !line && !shape && /flex|grid/.test(s.display)
+  const title = shape ? shapeNames[shape.type] : line ? 'Line' : group ? 'Group' : frame ? 'Frame' :
     added ? (image ? 'New image' : 'Text box') : '<' + target.tag + '>'
   const resetLabel = duplicate ? 'Remove duplicate' : !added ? 'Reset element' : line ? 'Remove line' :
-    frame ? 'Remove frame' : image ? 'Remove image' : 'Remove text box'
+    shape ? 'Remove shape' : frame ? 'Remove frame' : image ? 'Remove image' : 'Remove text box'
   const opacity = <Opacity value={s.opacity} commit={commit}/>
   return <>
     <section className="selection">
@@ -346,13 +418,22 @@ export function Inspector({target, bindings, edits, commit, command, reset, sele
         <strong title={target.selector}>{title}</strong>
         <Button label="Select parent" size="sm" variant="ghost" icon={<CornerLeftUp size={14}/>} onClick={selectParent} />
       </HStack>
-      {line ? <p className="line-help">Double-click the line to add a point. Click a point, then drag a square handle to bend the line.</p> :
+      {shape?.type === 'star' ? <p className="line-help">Drag the diamond in for sharper tips or out for wider tips. Double-click to edit individual points.</p> :
+       shape ? <p className="line-help">Double-click to edit points. Drag a handle to bend a segment. Press Esc to finish.</p> :
+       line ? <p className="line-help">Double-click the line to add a point. Click a point, then drag a square handle to bend the line.</p> :
         <p title={target.selector}>{target.attributes.alt || target.text || (added && creation.content.kind === 'image' ? creation.content.name : target.selector)}</p>}
+      {shape?.type === 'star' && <HStack className="pair">
+        <Field label="Points" type="number" min={3} max={100} value={String(shape.starPoints)}
+          save={v => commit({kind:'shape',properties:changeStarCount(shape.starPoints!,shape.tipAngle!,Math.round(+v))})}/>
+        <Field label="Tip angle (°)" type="number" min={1} max={maxTipAngle(shape.starPoints!)}
+          value={rounded(shape.tipAngle!)} save={v => commit({kind:'shape',properties:{starPoints:shape.starPoints,tipAngle:+v}})}/>
+      </HStack>}
       <Select label="Apply changes to" value={scope} onChange={setScope}
         values={{instance:'This instance', page:'This page', all:'All instances'}}/>
       {scope !== 'instance' && <p className="notice">Preview shows this instance. AI will update matching instances {scope === 'all' ? 'across the app' : 'on this page'}.</p>}
       <ScreenSizes device={device} setDevice={setDevice}/>
-      <SelectionActions command={command} canUngroup={creation?.kind === 'wrap'} canLayout={!layout}>
+      <SelectionActions command={command} canUngroup={creation?.kind === 'wrap'} canLayout={!layout && !shape}>
+        {shape && !shape.repeat && <CreateRepeat target={target} commit={commit}/>}
         <Note save={text => commit({kind:'note', text})}/>
       </SelectionActions>
     </section>
@@ -361,6 +442,11 @@ export function Inspector({target, bindings, edits, commit, command, reset, sele
     {target.canEditText && <section className="copy">
       <Field type="area" label="Copy" value={target.text} save={text => commit({kind:'text', text})}/>
     </section>}
+    {target.canCurveText && <Group label="Text on a path">
+      <TextPathControls target={target} commit={commit} draw={drawTextPath} drawing={drawingTextPath}/>
+    </Group>}
+    {shape?.repeat && <Group label="Radial repeat"><RepeatControls repeat={shape.repeat} commit={commit}/></Group>}
+    {shape && <ShapeControl shape={shape} commit={commit} opacity={s.opacity}/>}
     {line ? <Group label="Stroke">
       <HStack className="pair">
         {size('Length', 'width', target.pathLength, 1)}
@@ -369,14 +455,15 @@ export function Inspector({target, bindings, edits, commit, command, reset, sele
       {color('Line color', 'background-color')}
       {opacity}
     </Group> : <Group label="Layout">
-      <HStack className="pair">{size('Width', 'width', target.box.width)}{size('Height', 'height', target.box.height)}</HStack>
-      <Sizing target={target} style={style}/>
+      <HStack className="pair">{size('Width', 'width', dimensions.width)}{size('Height', 'height', dimensions.height)}</HStack>
+      {!shape && !group && <Sizing target={target} style={style}/>}
     </Group>}
-    {!image && !line && <Group label="Typography">
+    <Group label="Transform"><TransformControls target={target} original={beforeTransform} style={style}/></Group>
+    {!shape && !image && !line && <Group label="Typography">
       {color('Text color', 'color')}
       <FontPicker stack={s['font-family'] ?? ''}/>
       <HStack className="pair">
-        {size('Font size', 'font-size', undefined, 1)}
+        <FontSize value={s['font-size']} {...{commit,previewFontSize}}/>
         <Field label="Weight" type="number" min={1} max={1000} value={s['font-weight'] ?? ''}
           save={v => style({'font-weight': v})}/>
       </HStack>
@@ -387,7 +474,7 @@ export function Inspector({target, bindings, edits, commit, command, reset, sele
         values={{start:'Start', left:'Left', center:'Center', right:'Right', end:'End', justify:'Justify'}}
         onChange={v => style({'text-align': v})}/>
     </Group>}
-    {!line && <Group label="Appearance">
+    {!shape && !line && <Group label="Appearance">
       {color('Background', 'background-color')}
       <HStack className="pair">
         {size('Radius', 'border-radius')}
@@ -402,7 +489,7 @@ export function Inspector({target, bindings, edits, commit, command, reset, sele
       </HStack>
       <Field label="Shadow" value={s['box-shadow'] || 'none'} save={v => style({'box-shadow': v})}/>
     </Group>}
-    {!line && <Group label="Spacing" collapsed>
+    {!shape && !line && <Group label="Spacing" collapsed>
       {(layout ? ['margin'] : ['padding', 'margin']).map(key => <fieldset key={key}>
         <legend>{key}</legend>
         <section className="sides">
@@ -449,8 +536,23 @@ export function History({edits, remove, visit, discard}: {
         : change.kind === 'ungroup' ? 'Ungroup'
         : change.kind === 'visibility' ? (change.hidden ? 'Hide' : 'Show') + ' layer'
         : change.kind === 'insert' ? (change.content.kind === 'line' ? 'Draw line'
+          : change.content.kind === 'shape' ? 'Draw ' + shapeNames[change.content.shape.type].toLowerCase()
           : change.content.kind === 'frame' ? 'Draw frame'
           : change.content.kind === 'text' ? 'Add text box' : 'Add image · ' + change.content.name)
+        : change.kind === 'shape' ? Object.entries(change.properties).map(([key,value]) =>
+            key === 'starPoints' ? value + ' points' : key === 'tipAngle' ? value + '° tips' :
+            (key === 'strokeWidth' ? 'stroke width' : key) + ' ' + value).join(', ')
+        : change.kind === 'repeat' ? (change.repeat ?
+            'Radial repeat · ' + change.repeat.count + ' items · ' + change.repeat.radius + ' px radius · ' +
+            (change.repeat.spacing === null ? 'even spacing' : change.repeat.spacing + '° spacing') +
+            (change.repeat.rotate ? ' · follow circle' : ' · keep upright') : 'Remove radial repeat')
+        : change.kind === 'shape-path' ? 'Edit closed path · ' + change.points.length + ' points'
+        : change.kind === 'text-path' ? (!change.path ? 'Remove text path' :
+          (change.path.type === 'circle' ? 'Circle text · ' + change.path.radius + ' px radius · ' + change.path.offset + '°' :
+            'Text on path · ' + change.path.points.length + ' points · ' + change.path.offset + '% start') +
+          (change.path.reverse ? ' · reversed' : '') + (change.path.fit ? ' · fit' : '') +
+          (change.path.baseline ? ' · baseline ' + change.path.baseline + ' px' : ''))
+        : change.kind === 'rich-text' ? 'Format text · ' + change.runs.map(run => run.text).join('')
         : change.kind === 'layer' ? 'Send to ' + change.direction
         : change.kind === 'path' ? 'Shape line · ' + change.points.length + ' points'
         : change.kind === 'move' ? 'Move ' + change.position + ' ' + change.anchor
