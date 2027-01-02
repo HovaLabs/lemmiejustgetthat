@@ -1,5 +1,5 @@
 .studio .paint-field {position:relative;display:grid;grid-template-columns:minmax(0,1fr)}
-.studio .paint-field input[type=text] {padding-right:4.75rem}
+.studio .paint-field input[type=text] {padding-right:4.75rem;text-overflow:ellipsis}
 .studio .paint-trigger {
   position:absolute;
   bottom:0;

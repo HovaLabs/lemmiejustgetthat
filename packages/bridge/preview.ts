@@ -1,5 +1,6 @@
 import type { Edit, LinePath, Target } from '../protocol'
 import { breakpoint } from '../resize'
+import { draftFonts } from './fonts'
 import { createLayer, isLayer, isLine } from './insert'
 import { copyNode, measureChildren, preserveLayoutSizes, releaseGroup, wrapNodes } from './structure'
 import { maxLineLength, renderStroke } from './line'
@@ -93,6 +94,7 @@ function matches(node: Editable, target: Target) {
 // Resolve every selector before making any changes. A drag may change all later
 // nth-child locations, including those of nodes in subsequent edits.
 export function preview() {
+  const fonts = draftFonts()
   const undo: (() => void)[] = []
   const nodes = new Map<string, Editable>()
   const missing = new Set<string>()
@@ -125,6 +127,7 @@ export function preview() {
 
   return {
     reset,
+    fonts,
     isDeleted,
     hidden,
     find(target: Target) {
@@ -151,6 +154,7 @@ export function preview() {
       // Reuse the draft nodes so the current selection survives a replay.
       const previous = new Map(nodes)
       reset()
+      fonts.sync(next)
 
       const notes: { node: Element; text: string }[] = []
       function resolve(target: Target) {

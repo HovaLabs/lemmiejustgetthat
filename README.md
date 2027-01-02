@@ -11,9 +11,9 @@
   <a href="#license"><img src="docs/images/license.svg" alt="MIT License"></a>
 </p>
 
-**Lemmie Just Get That** is a local visual editor for new and existing websites. Move a button, rewrite a headline or resize an image right in your browser. Click **Apply to AI** and your coding agent updates the original components and checks the layout across screen sizes.
+**Lemmie Just Get That** is a local visual editor for new and existing websites. Compare fonts using your own headline, change a theme color or drag elements into a new layout. Check the result on a phone-sized canvas, then click **Apply to AI**. Your coding agent updates the original components and checks the layout across screen sizes.
 
-![Editor walkthrough showing image and text edits, a theme color token, a curved underline, named layers, Auto layout, mobile preview, notes and Apply to AI.](docs/images/editor-demo.gif)
+![A captioned tour of the editor. Resize and replace a photo, compare project and installed fonts on the headline, pick a theme color, draw a curve, arrange layers and an FAQ layout, then preview on mobile and send a note with Apply to AI.](docs/images/editor-demo.gif)
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
@@ -76,54 +76,101 @@ Stop the main demo with `npm run visual-edit -- stop --cwd examples/website`.
 
 ### Follow along with the GIF
 
-1. **Edit the headline.** Drag a corner of the computer image to resize it. Double-click the blue word “website,” type “canvas,” and press Enter.
-2. **Pick a color token.** Open the swatch beside **Text color** in Properties. Choose **Orange** to link the text to the site's `--orange` CSS variable. If the theme changes that token, the text follows. For a one-off color, use the custom picker or enter a CSS value.
-3. **Select the FAQ rows.** Open **Layers** and search for `Details`. Under **Faq**, click the first **Details** layer and Shift-click the other two. Each contains a question and its answer.
-4. **Create an Auto layout.** Click **Auto layout** or press **Shift+A** on the canvas. The three rows keep their widths inside a new column. You can also choose **Row** or **Grid** in Properties.
-5. **Name the frame.** In **Layers**, double-click **Frame**, type `FAQ list` and press Enter. Search for that name to find the whole list again. Names and locks stay in the current editor tab and leave the page's HTML unchanged.
-6. **Adjust spacing and order.** Drag a pink handle between rows to change the gap, or drag one at the edge to adjust padding. Click a question and press **↑** or **↓** to move it with its answer. Use **←** or **→** in a horizontal row.
-7. **Check the result.** Switch to **Mobile** and choose **Preview** to open an answer. Return to **Edit** to pin a note, review **Changes** and click **Apply to AI** when ready.
+The recording uses the [sample website](examples/website). To follow along, start in **Edit** mode. Use **Undo** to step back after trying a change.
+
+1. **Swap the hero image.** Drag a corner of the computer to resize it. Right-click it, choose **Replace image** and pick [Pip](examples/dog-landing-page/pip.webp). Undo the swap, then drag a side handle to crop the computer.
+2. **Compare fonts on the headline.** Double-click the blue word in the headline, type `canvas.` and press **Enter**. Drag a bottom corner to scale it. Open **Font family** to preview the word in the project's Bricolage font. Choose **Enable local fonts** and search for Georgia or another installed family. Click the sample you like.
+3. **Style the page.** Open the **Text color** swatch and choose **Orange**. The field now shows the theme color's name. Select the “See how I work” button, set **Radius** to `12` and choose **Sizing & constraints → Width mode → Hug**.
+4. **Draw an underline.** Choose **Draw line** and drag under the headline. Double-click the stroke to add a point and pull a square handle to bend it. In **Line color**, try `#244af0` at 85% opacity.
+5. **Place and arrange content.** Draw a **Frame**, or use **Add image** to place the [logo](brand/lemmie.png). Try **Free move** and the right-click stacking controls. Choose **Add text**, type a label, then **Option-drag** or **Alt-drag** to copy it. With one label selected, Shift-click the other to align or group them.
+6. **Build the FAQ layout.** In **Layers**, search for `Details`. Click the first **Details** row and Shift-click the other two. Use **Auto layout** to compare a grid, row and column. Leave the questions in a column. Double-click **Frame** in Layers to name it `FAQ list`. Lock and unlock it, then hide and show it.
+7. **Adjust spacing and order.** Select the FAQ frame. Drag a pink handle between questions to change the gap. Shift-drag an edge handle to adjust all four padding values. Click a question and press **↓** to move it together with its answer.
+8. **Check and send.** Switch to **Tablet**, then **Mobile**. In **Preview**, open an answer. Return to **Edit**, select the question, choose **Mobile only** and pin a note with **Add note**. Review **Changes**, try **Undo all changes** and **Redo**, then click **Apply to AI** when you're ready.
 
 ## Editing tools
 
-![The selected computer image has resize handles and a layer menu. In Properties, a note asks the agent to place the image below the headline on phones and keep the keyboard visible.](docs/images/editing-tools.png)
+In **Edit**, click an element to open **Properties**. Choose **Select parent** to move from a label to its button or from a heading to its section. Switch to **Preview** to follow links, open a menu or test the page with your draft applied.
 
-| What you want to do | How to do it |
+[Selection](#select-and-move-elements) · [Text and fonts](#edit-text-and-fonts) · [Colors](#change-colors-and-appearance) · [Images and lines](#add-images-and-draw-lines) · [Layout](#build-and-resize-layouts) · [Layers](#organize-layers) · [Screen sizes](#choose-where-changes-apply) · [History](#review-and-apply-a-draft)
+
+![A selected image with resize handles, its right-click menu, a note for the agent and the Image fit control.](docs/images/editing-tools.png)
+
+### Select and move elements
+
+| Action | How |
 | --- | --- |
-| Edit copy or add content | Double-click text, or choose **Add text** or **Add image** in the bottom toolbar and click to place the new item. |
-| Draw a line | Choose **Draw line** and drag across the page. Hold Shift to snap to 45° increments. Drag either endpoint to adjust the line, or set its length, thickness, color and opacity in **Properties**. |
-| Shape a curve | Double-click anywhere on a line or curve to add a point. Drag a round dot to move it. Click any dot to reveal its square curve handles. Drag a handle to bend the line, or hold Option or Alt to adjust one side independently. |
-| Resize text | Drag either bottom corner to scale the type. Drag the left or right handle to change the box width and rewrap the text at the same font size. |
-| Select multiple elements | Drag on empty space to enclose elements or **Shift-click** to toggle them individually. Drag, nudge, change shared properties or delete the selection together. **Undo** reverses the whole action. Press **Esc** to clear the selection. |
-| Measure and position | Hold **Option** or **Alt** and hover to see distances. Drag to reorder, or choose **Free move** for precise placement. Pink guides show alignment and equal spacing. Hold **Ctrl** to bypass snapping. |
-| Arrange a selection | Select two or more elements to align edges or centers in **Properties**. Select at least three to distribute them horizontally or vertically. |
-| Duplicate | Press **⌘D** or **Ctrl+D**, choose **Duplicate** in the context menu, or hold **Option** or **Alt** while dragging a copy into place. |
-| Organize layers | Open **Layers** in the bottom toolbar to search, select, reorder, hide or lock elements. Drop a layer on a container to move it inside. Double-click a name to rename it. Names and locks stay in the editor tab. Right-click on the canvas to change stacking order. |
-| Group elements | Press **⌘G** or **Ctrl+G** to move a selection as one unit. Add **Shift** to ungroup. Use **Layers** to select an individual child. |
-| Make a frame | Press **F** and drag a rectangle, or click to place the default frame. Add elements to the frame on the canvas or move them inside via **Layers**. |
-| Create a responsive layout | Press **Shift+A** to wrap the selection or turn a container into an Auto layout. Choose **Row**, **Column** or **Grid**, set alignment and wrapping, and drag the pink handles for padding and gaps. Open **Sizing & constraints** to set fixed, hug or fill sizing and minimum or maximum dimensions. |
-| Pick a color | Open the swatch beside text, background, border or line color. Choose a theme color to follow the site's CSS variable, or pick a custom color, enter a CSS value and adjust opacity. |
-| Replace an image | Right-click the image and choose **Replace image**, or use the same button in **Properties**. |
-| Delete an element | Select it and press **Delete** or **Backspace**. Use **Undo** to bring it back. |
-| Resize a photo | Drag a corner to scale the frame or an edge to change one dimension. The image keeps its proportions. Adjust **Crop X** and **Crop Y** or choose **Contain**. |
-| Refine the design | Use **Properties** for typography, colors, borders, shadows, spacing and layout. Choose **Add note** to pin an instruction to a specific element. |
-| Limit a change | Start with **This instance**, or request matching elements on the page or across the app. Choose **Mobile only**, **Tablet only** or **Desktop only** for a device-specific edit. |
-| Review a draft | Open **Changes** to revisit an edit. **Undo all changes** restores the original page. Click **Redo** once to bring the whole draft back, even after a refresh. |
+| Select several items | **Shift-click** each item to add or remove it, or drag a rectangle from empty space around the items. Click one item to select it alone. **Esc** clears the canvas selection. |
+| Move or reorder | Drag an item between its neighbors to reorder it, or into a compatible list or column to move it there. Choose **Free move** to position it independently. On a touchscreen, drag the selection label to move the item and swipe elsewhere to scroll. |
+| Measure and snap | With an item selected, hold **Option** or **Alt** and hover over another item to see distances. Pink guides show alignment and equal spacing. Hold **Ctrl** while moving or resizing to bypass snapping. |
+| Nudge | In **Free move**, press an arrow key for 1 px or **Shift+arrow** for 10 px. In **Select**, arrows along a layout's direction reorder items instead. |
+| Align or distribute | Select two or more items and use **Align & distribute** to align their edges or centers. Select at least three to distribute them horizontally or vertically. |
+| Duplicate | Right-click and choose **Duplicate**, press **⌘D** or **Ctrl+D**, or hold **Option** or **Alt** while dragging a copy into place. |
+| Delete | Press **Delete** or **Backspace** with the canvas focused. For multiple items, you can also choose **Delete selection**. **Undo** brings them back together. |
 
-The preview follows your browser width. **Tablet** starts at 768px and **Desktop** at 1024px. A preset or custom width stays selected until you resize the window horizontally. Opening Properties or changing the window height keeps your chosen width.
+### Edit text and fonts
 
-<details>
-<summary>Keyboard shortcuts and upload limits</summary>
+- **Rewrite copy.** Double-click the words or select them and press **Enter**. Use **Shift+Enter** for a new line, **Enter** to finish or **Esc** to cancel. In the **Copy** field, click away or press **⌘Enter** or **Ctrl+Enter** to save. If a heading contains a link or separately styled words, select the specific text you want to change.
+- **Add a text box.** Choose **Add text**, click where it belongs and type over the placeholder. On new or existing text boxes, drag either bottom corner to scale the type. Drag a side handle to rewrap the words at the same font size.
+- **Style text.** Under **Typography**, set text color, family, size, weight, line height, tracking and alignment. Shift-click several text boxes to change their family or size together. **Mixed** means the selected boxes use different values.
 
-- In Auto layout, use **← / →** in a row or **↑ / ↓** in a column to move selected items one place. Clicking text inside an item works too. For example, moving an FAQ question also moves its answer. Grids follow their auto-flow direction. Perpendicular arrows nudge by 1 px. Use **Free move** to nudge in any direction or hold **Shift** for 10 px steps.
-- In Layers, use the arrow keys to navigate, Space to select, F2 to rename and Alt+Up or Alt+Down to reorder siblings.
-- Drag a padding handle with Option or Alt to adjust opposite sides together or with Shift to adjust all sides. Shift-drag a gap to change both axes.
-- While placing an item, press Enter to center it or Escape to cancel. While editing text, press Enter to finish or Shift+Enter for a new line.
-- New text boxes, images and lines move freely. Use **Properties** to style or remove them.
-- Shift-drag an image corner to change both frame dimensions independently. **Add image** and **Replace image** accept PNG, JPEG, GIF, WebP and AVIF files up to 5 MB each.
-- Press Shift+F10 with the canvas focused to open the selected element's context menu.
+Open **Font family** to compare the selected words in each typeface. Search by family name, then click a row or use **↑ / ↓** and **Enter**. The page changes only when you choose a font. **Esc** closes the picker.
 
-</details>
+| Font source | What to expect |
+| --- | --- |
+| **Project** | Fonts marked **Project** appear first. They include web fonts registered by the page and WOFF2, WOFF, TTF and OTF files in the project directory. The scan skips dependencies, common build outputs, hidden folders and symlinks. Choosing an unused file tells the agent which asset to register. |
+| **Installed** | Click **Enable local fonts** and grant browser access. If the browser lacks that feature, use **Scan installed fonts** on macOS or Linux. Linux requires Fontconfig. Browser privacy settings can limit the fonts you see. The editor keeps the list in memory and applies your choice by name. Visitors without it get the previous fonts as fallbacks. Installed files stay on your computer. |
+| **Generic or custom** | Pick a generic family such as `system-ui` or `serif`, or enter a CSS stack such as `"Avenir Next", Arial, sans-serif` in **Custom font family** and click **Apply font**. These options and project fonts remain available if you decline local access. |
+
+### Change colors and appearance
+
+Click the swatch beside **Text color**, **Background**, **Border color** or **Line color**. Search by name, CSS variable or hex value. The palette includes theme colors and colors sampled from the page.
+
+- Choose a named CSS variable to keep the color linked to the site's theme. Properties shows the linked name. For example, selecting **Orange** in the demo follows `--orange` when the theme changes.
+- For a fixed color, type a CSS value into the property field or choose **Transparent**. Under **Custom color**, use the color picker or enter a value, set the color opacity and click **Apply color**.
+- Under **Appearance**, adjust corner radius, border width and style, or enter a CSS box shadow such as `0 4px 12px rgb(0 0 0 / 15%)`. **Opacity** fades the whole element, including its children. You can change opacity across a selection.
+
+### Add images and draw lines
+
+Choose **Add image**, pick a PNG, JPEG, GIF, WebP or AVIF up to 5 MB and click to place it. To swap an existing image, choose **Replace image** from its right-click menu or **Properties**.
+
+| Action | How |
+| --- | --- |
+| Resize and crop | Drag a corner to scale proportionally. Drag an edge to change one dimension or **Shift-drag** a corner to change both independently. Choose **Crop to fill** and adjust **Crop X** and **Crop Y** to position the subject. |
+| Fit an image | **Contain** shows the entire image. **Original size** preserves its natural dimensions. **Scale down** shrinks it only when needed. **Stretch** fills the frame and can change the proportions. |
+| Draw a stroke | Choose **Draw line** and drag. Hold **Shift** to snap to 45° increments. Move either endpoint or set length, thickness, color and opacity under **Stroke**. |
+| Bend a line | Double-click the stroke to add a point. Drag a round point to move it. Click a point to reveal square handles, then drag a handle to bend the curve. Hold **Option** or **Alt** to adjust one side independently. |
+
+While placing a new item, press **Enter** to place it at the center of the viewport or **Esc** to cancel. New text boxes, images and lines move freely.
+
+### Build and resize layouts
+
+1. **Start with a container.** Choose **Frame** or press **F**, then drag a rectangle or click for the default size. Add content inside it or drag existing layers into it. To arrange existing items, select them and click **Auto layout** or press **Shift+A**. This wraps the selection in a layout frame. On a single container, it arranges the existing children.
+2. **Choose the flow.** In **Auto layout**, pick **Row**, **Column** or **Grid**. Use the nine alignment positions, turn on **Wrap** for rows or columns, or set the number of grid columns. Set **Gap** for uniform spacing or adjust **Row gap** and **Column gap** separately on grids and wrapped layouts.
+3. **Set spacing.** Drag the pink handles between items for gaps and along the edges for padding. Hold **Shift** to change both gap axes or all four padding sides. Hold **Option** or **Alt** on a padding handle for opposite sides. For exact values, expand **Spacing** for margins and padding. Flex and grid containers show padding under **Auto layout**.
+4. **Reorder children.** In **Select**, press **← / →** in a row or **↑ / ↓** in a column to move one place. Grids follow their flow direction. Selecting a label inside a card moves the whole layout item. The perpendicular arrows nudge by 1 px.
+5. **Control sizing.** Drag resize handles or enter **Width** and **Height** under **Layout**. Open **Sizing & constraints** to choose **Auto** for browser sizing, **Fixed** to keep a dimension, **Hug** to fit content or **Fill** to use available space. Set minimum and maximum dimensions or choose **Reset limits**.
+
+### Organize layers
+
+- **Find an element.** Open **Layers** and search by name, HTML tag or available component name. Results keep their parent branches visible. Use the arrow keys to navigate and **Space** to toggle a selection.
+- **Move a layer.** Drop it above or below another row to reorder it, or on the middle of a container row to move it inside. **Option/Alt + ↑ / ↓** reorders siblings. To change which item overlaps another, right-click on the canvas or press **Shift+F10** and choose **Send to front** or **Send to back**.
+- **Group items.** Select at least two and choose **Group** or press **⌘G** or **Ctrl+G**. Drag the group as a unit. Select a child in Layers or hold **⌘** or **Ctrl** while clicking it on the canvas. To release a group or a layout frame created around a selection, choose **Ungroup** or add **Shift** to the shortcut.
+- **Name, lock or hide.** Double-click a layer name or press **F2** to rename it. Lock a layer to protect it and its children from edits. Names and locks stay in the editor tab. Hiding or showing a layer records a change in the draft.
+
+### Choose where changes apply
+
+The phone icon changes the preview width. To limit an edit to phones, choose **Mobile only** in Properties before you edit.
+
+- **Check a width.** Choose **Mobile** (390 px), **Tablet** (768 px) or **Desktop** (1440 px), or enter a width from 240 to 3840 px. Toggle **Fit** and **Actual** to inspect the page at 100%. A horizontal browser resize returns the preview to the browser width.
+- **Limit an edit.** Before changing a property, use **Screen sizes**. **Adapt automatically** is the default. Choose **Mobile only** below 768 px, **Tablet only** from 768 to 1023 px or **Desktop only** from 1024 px up.
+- **Update repeated elements.** Under **Apply changes to**, keep **This instance** or choose **This page** or **All instances**. The canvas previews one instance. The agent updates matches on that page or across the app. A new selection resets both scope and screen sizes.
+
+### Review and apply a draft
+
+- **Leave instructions.** Choose **Add note** on a selected element, write the request and click **Pin note**. With nothing selected, open **Properties → Add page note** for a page-wide request.
+- **Review individual changes.** Open **Changes** to see each edit's route, viewport and scope. Click an entry to revisit it. Choose **Remove change** to drop an edit or **Restore element** to reverse a deletion. Use **Reset element** in Properties to clear an existing element's edits.
+- **Undo and redo.** Use **⌘Z** or **Ctrl+Z** to undo and add **Shift** to redo. A multi-item action takes one undo step. **Undo all changes** restores the original preview and lets you redo the whole draft after a refresh. **Discard all changes** clears both undo and redo history.
+- **Apply the draft.** Wait for **Saved locally** before closing the tab. When ready, click **Apply to AI** to send the draft to your coding agent. [How Apply to AI works](#how-apply-to-ai-works) explains the source update and layout checks.
 
 ## Compatibility
 

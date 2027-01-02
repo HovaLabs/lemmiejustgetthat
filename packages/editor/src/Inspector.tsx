@@ -9,13 +9,15 @@ import {
   LayoutGrid, Ungroup, WrapText, CornerLeftUp, ImageUp, MessageSquarePlus, RotateCcw, Trash2
 } from 'lucide-react'
 import { ColorPicker, colorText } from './ColorPicker'
+import { FontPicker } from './FontPicker'
 import './layout.css'
-import type { CanvasCommand, Change, Device, Edit, Scope, Target } from '../../protocol'
+import type { CanvasCommand, Change, ColorBindings, Device, Edit, Scope, Target } from '../../protocol'
 import { resizeBox, resizeTextBox } from '../../resize'
 
 type Commit = (change: Change) => void
 type Properties = {
   target: Target
+  bindings: ColorBindings
   edits: Edit[]
   commit: Commit
   command: (action: CanvasCommand) => void
@@ -288,9 +290,12 @@ export function MultiInspector({targets, commit, command, device, setDevice, des
     </Group>
     <Group label="Appearance">
       <Opacity value={shared('opacity')} commit={commit}/>
-      {targets.every(target => target.isTextBox) && <Field label="Font size" type="number" min={1}
-        placeholder="Mixed" value={rounded(parseFloat(shared('font-size') ?? ''))}
-        save={v => commit({kind:'style', styles:{'font-size': v + 'px'}})}/>}
+      {targets.every(target => target.isTextBox) && <>
+        <FontPicker stack={shared('font-family')}/>
+        <Field label="Font size" type="number" min={1}
+          placeholder="Mixed" value={rounded(parseFloat(shared('font-size') ?? ''))}
+          save={v => commit({kind:'style', styles:{'font-size': v + 'px'}})}/>
+      </>}
     </Group>
     <section className="reset">
       <Button label="Delete selection" icon={<Trash2 size={14}/>} onClick={remove} size="sm"/>
@@ -298,7 +303,7 @@ export function MultiInspector({targets, commit, command, device, setDevice, des
   </>
 }
 
-export function Inspector({target, edits, commit, command, reset, selectParent, replaceImage, scope, setScope, device, setDevice}: Properties) {
+export function Inspector({target, bindings, edits, commit, command, reset, selectParent, replaceImage, scope, setScope, device, setDevice}: Properties) {
   const s = target.styles
   const image = target.tag === 'img'
   const style = (styles: Record<string, string>) => commit({kind:'style', styles})
@@ -313,11 +318,12 @@ export function Inspector({target, edits, commit, command, reset, selectParent, 
         else style({[prop]: n + 'px'})
       }}/>
   const color = (label: string, prop: string) => {
+    const token = bindings[prop]
     const save = (value: string) => {
       if (CSS.supports('color', value)) style({[prop]: value})
     }
-    return <ColorPicker label={label} color={s[prop]} save={save}>
-      <Field label={label} value={colorText(s[prop])} save={save}/>
+    return <ColorPicker label={label} color={s[prop]} token={token} save={save}>
+      <Field label={label} value={token?.name ?? colorText(s[prop])} save={save}/>
     </ColorPicker>
   }
   const changed = edits.some(edit => matches(edit.target, target))
@@ -368,7 +374,7 @@ export function Inspector({target, edits, commit, command, reset, selectParent, 
     </Group>}
     {!image && !line && <Group label="Typography">
       {color('Text color', 'color')}
-      <Field label="Font family" value={s['font-family'] ?? ''} save={v => style({'font-family': v})}/>
+      <FontPicker stack={s['font-family'] ?? ''}/>
       <HStack className="pair">
         {size('Font size', 'font-size', undefined, 1)}
         <Field label="Weight" type="number" min={1} max={1000} value={s['font-weight'] ?? ''}

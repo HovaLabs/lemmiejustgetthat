@@ -5,6 +5,7 @@ import { join, extname } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { listen, startTarget } from './project.mjs'
 import { startProxy } from './proxy.mjs'
+import { localFonts, projectFonts } from './fonts.mjs'
 import { paseoSender } from './handoff.mjs'
 import { draft, empty, paths, problem, read, submit, unique, write } from './state.mjs'
 
@@ -60,6 +61,7 @@ async function start() {
     throw Error('Build the visual-edit repository with npm run build before starting.')
   }
   const target = await startTarget(options, cleanups)
+  const fonts = projectFonts(cwd)
   const targetUrl = target.href
   const send = paseoSender()
   let origin, previewUrl, waiter
@@ -146,6 +148,17 @@ async function start() {
 
     if (auth !== 'Bearer ' + token) problem('Unauthorized', 401)
     if (path === '/api/session' && req.method === 'GET') return json(res, session())
+    if (path === '/api/fonts' && req.method === 'GET') return json(res, await fonts.list())
+    if (path === '/api/font' && req.method === 'GET') {
+      const asset = await fonts.asset(new URL(req.url, origin).searchParams.get('path'))
+      if (!asset) problem('Project font not found', 404)
+      return res.writeHead(200, {'content-type':asset.type}).end(asset.data)
+    }
+    if (path === '/api/local-fonts') {
+      if (req.method !== 'POST') problem('Expected POST', 405)
+      const names = await localFonts().catch(() => problem('Could not list installed fonts on this computer.', 503))
+      return json(res, names)
+    }
     const body = await decode(req)
     if (path === '/api/retry' && req.method === 'POST') {
       if (state.status !== 'pending' || !state.id || body.id !== state.id) problem('Batch is no longer pending.', 409)

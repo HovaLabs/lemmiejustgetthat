@@ -7,7 +7,8 @@ import { overlay } from './overlay'
 import { preview, type Editable } from './preview'
 import { inspect, resetPaths, route, selector, textNode } from './target'
 import { layerController } from './layerController'
-import { themeColors } from './colors'
+import { colorBindings, themeColors } from './colors'
+import { fontInfo, fontSample } from './fonts'
 import { alignSelection, precision } from './precision'
 import { spacing } from './spacing'
 import { canContain, copyNode, duplicateEdit, wrapEdit } from './structure'
@@ -50,13 +51,18 @@ function connect(origin: string) {
   const observer = new MutationObserver(() => { domChanged = true })
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true })
 
+  function selectionInfo(selected: Editable) {
+    const target = inspect(selected)
+    const bindings = selection.length === 1 ? colorBindings(selected, target.styles) : undefined
+    return {target, bindings, others: selection.slice(0, -1).map(inspect)}
+  }
   function report() {
     clearTimeout(selectionTimer)
     if (inline) return
     selection = selection.filter(node => node.isConnected && !draft.isDeleted(node) && !layers.locked(node) &&
       ![...draft.hidden].some(hidden => hidden.contains(node)))
     const selected = selection.at(-1)
-    post({ type: 'selection', target: selected ? inspect(selected) : null, others: selection.slice(0, -1).map(inspect) })
+    post({ type: 'selection', ...(selected ? selectionInfo(selected) : {target:null}) })
   }
   function choose(node: Element | null) {
     selection = node instanceof HTMLElement || node instanceof SVGElement ? [node] : []
@@ -240,6 +246,16 @@ function connect(origin: string) {
       post({ type: 'ready', route: route() })
     } else if (message.type === 'request-colors' && state.editing) {
       post({type:'theme-colors', colors:themeColors(selection.at(-1))})
+    } else if (message.type === 'request-fonts' && state.editing) {
+      post({type:'fonts', id:message.id, ...fontInfo(selection)})
+    } else if (message.type === 'font-sample' && state.editing) {
+      fontSample(message).then(image => post({type:'font-sample', id:message.id, image}))
+    } else if (message.type === 'font-assets') {
+      Promise.allSettled(message.files.map(draft.fonts.add)).then(results => {
+        if (results.some(result => result.status === 'rejected')) warn('A project font could not be loaded.')
+        if (selection.length) report()
+        draw()
+      })
     } else if (message.type === 'command') {
       command(message.action)
     } else if (message.type === 'arrow') {
@@ -383,7 +399,7 @@ function connect(origin: string) {
     }
     hovered = null
     draw()
-    post({ type: 'contextmenu', target: inspect(selection.at(-1)!), others: selection.slice(0, -1).map(inspect), x, y })
+    post({ type: 'contextmenu', ...selectionInfo(selection.at(-1)!), x, y })
   }
 
   window.addEventListener('contextmenu', event => {

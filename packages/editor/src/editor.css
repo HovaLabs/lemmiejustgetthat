@@ -183,8 +183,8 @@ aside header button {background:var(--paper)}
 summary::-webkit-details-marker {display:none}
 summary::after {content:"";width:.4rem;height:.4rem;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(-45deg);margin-right:.35rem}
 details[open] summary::after {transform:rotate(45deg)}
-.studio label, legend {display:flex;flex-direction:column;gap:.3rem;color:var(--sub);font-size:.8rem;font-weight:450}
-.studio :is(input,textarea,select) {
+.studio label, .studio .font-field, legend {display:flex;flex-direction:column;gap:.3rem;color:var(--sub);font-size:.8rem;font-weight:450}
+.studio :is(input,textarea,select), .studio button.single-select {
   width:100%;
   min-width:0;
   border:1px solid transparent;
@@ -196,11 +196,11 @@ details[open] summary::after {transform:rotate(45deg)}
   font-size:.875rem;
   transition:border-color .15s;
 }
-.studio :is(input,textarea,select):hover {border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
+.studio :is(input,textarea,select):hover, .studio button.single-select:hover {border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
 .studio ::placeholder {color:var(--sub);opacity:1}
 .studio textarea {resize:vertical;min-height:3rem;font-weight:400}
 @media (forced-colors: none) {
-  select:not([multiple]):is(:not([size]),[size="0"],[size="1"]) {
+  select:not([multiple]):is(:not([size]),[size="0"],[size="1"]), .studio button.single-select {
     appearance:none;
     padding-right:40px;
     background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' stroke='%23141513' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.6'/%3E%3C/svg%3E");
@@ -211,6 +211,8 @@ details[open] summary::after {transform:rotate(45deg)}
 }
 @media (forced-colors: active) {
   .studio select {appearance:auto;background-image:none}
+  .studio button.single-select {position:relative;padding-right:40px;border:1px solid ButtonText}
+  .single-select::after {content:"⌄";position:absolute;right:16px;width:12px;color:ButtonText}
   .tool[aria-pressed=true] {outline:1px solid Highlight}
   .canvas,aside,.selection,.copy,.properties,.history article,.palette,.toggle,.apply {border:1px solid}
 }

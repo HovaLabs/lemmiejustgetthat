@@ -9,6 +9,14 @@ if (location.hash) {
 }
 const token = sessionStorage.getItem(key) || ''
 
+export async function fontBytes(path:string) {
+  const result = await fetch('/api/font?path=' + encodeURIComponent(path), {
+    headers:{Authorization:'Bearer ' + token}, cache:'no-store',
+  })
+  if (!result.ok) throw Error('Project font unavailable')
+  return result.arrayBuffer()
+}
+
 export async function request<T>(name: string, body?: unknown): Promise<T> {
   const result = await fetch('/api/' + name, {
     method: name === 'draft' ? 'PUT' : body ? 'POST' : 'GET',

@@ -2,6 +2,7 @@ import { randomBytes, createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs'
+import { validFontFile } from './fonts.mjs'
 
 export const unique = () => randomBytes(24).toString('hex')
 export const empty = () => ({edits: [], redo: []})
@@ -136,6 +137,8 @@ export function draft({edits, redo = [], redoBatchSize}) {
       case 'style':
         if (!change.styles || typeof change.styles !== 'object' ||
           !Object.values(change.styles).every(s => typeof s === 'string')) problem('Invalid styles')
+        if (change.fontFiles !== undefined && (!change.styles['font-family'] || !Array.isArray(change.fontFiles) ||
+          !change.fontFiles.every(validFontFile))) problem('Invalid project font')
         break
       case 'move':
         if (typeof change.anchor !== 'string' || !['before', 'after', 'inside'].includes(change.position)) problem('Invalid move')

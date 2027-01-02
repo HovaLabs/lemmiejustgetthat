@@ -10,7 +10,7 @@ import type { ThemeColor } from '../../protocol'
 import { RequestColors, ThemeColors } from './ThemeColors'
 import './color.css'
 
-type ColorProps = {label: string; color: string; save: (value: string) => void}
+type ColorProps = {label: string; color: string; token?: ThemeColor; save: (value: string) => void}
 
 const hex = (channel: number) => Math.round(channel).toString(16).padStart(2, '0')
 
@@ -42,7 +42,7 @@ function Swatch({value}: {value: string}) {
   return <i aria-hidden="true" className="paint-swatch"><i style={{backgroundColor:value}}/></i>
 }
 
-function ColorOptions({label, color, save, close}: ColorProps & {close: () => void}) {
+function ColorOptions({label, color, token, save, close}: ColorProps & {close: () => void}) {
   const palette = useContext(ThemeColors)
   const [query, setQuery] = useState('')
   const [custom, setCustom] = useState(() => channels(color).rgb)
@@ -51,7 +51,8 @@ function ColorOptions({label, color, save, close}: ColorProps & {close: () => vo
   const filter = query.toLowerCase().trim()
   const visible = filter ? options.filter(item =>
     [item.name, item.variable, item.text, item.value].some(v => v?.toLowerCase().includes(filter))) : options
-  const selected = options.find(item => item.text.toLowerCase() === colorText(color).toLowerCase())
+  const selected = options.find(item => item.variable === token?.variable && item.value === color)
+  const transparent = !token && colorText(color) === 'transparent'
   const value = custom.trim()
   const valid = CSS.supports('color', value) && opacity !== '' && +opacity >= 0 && +opacity <= 100
   const {rgb} = useMemo(() => channels(value), [value])
@@ -68,11 +69,11 @@ function ColorOptions({label, color, save, close}: ColorProps & {close: () => vo
       <strong>Theme colors</strong>
       <IconButton label="Close color palette" size="sm" variant="ghost" icon={<X size={15}/>} onClick={close}/>
     </HStack>
-    {options.length > 6 && <label className="paint-search">
+    <label className="paint-search">
       <Search size={15} aria-hidden="true"/>
-      <input type="search" aria-label="Search theme colors" placeholder="Search theme colors" value={query}
+      <input type="search" aria-label="Search theme colors" placeholder="Search tokens or hex values" value={query}
         onChange={event => setQuery(event.target.value)}/>
-    </label>}
+    </label>
     <section className="paint-options" aria-label="Theme colors">
       {visible.map((item, i) => <button type="button" className="paint-option" aria-label={item.name}
         title={item.variable ?? item.name} key={item.variable ?? item.name + i}
@@ -80,12 +81,12 @@ function ColorOptions({label, color, save, close}: ColorProps & {close: () => vo
         <Swatch value={item.value}/><b>{item.name}</b><small>{item.text}</small>
         {item === selected && <Check size={15} aria-hidden="true"/>}
       </button>)}
-      {!visible.length && <p>{options.length ? 'No matching colors.' : 'No theme colors found.'}</p>}
+      {!visible.length && <p role="status">{options.length ? 'No matching colors.' : 'No theme colors found.'}</p>}
     </section>
     <button type="button" className="paint-option" aria-label="Transparent" onClick={() => save('transparent')}
-      aria-pressed={colorText(color) === 'transparent'}>
+      aria-pressed={transparent}>
       <Swatch value="transparent"/><b>Transparent</b>
-      {colorText(color) === 'transparent' && <Check size={15} aria-hidden="true"/>}
+      {transparent && <Check size={15} aria-hidden="true"/>}
     </button>
     <form className="paint-custom" onSubmit={event => {
       event.preventDefault()
@@ -117,7 +118,7 @@ function ColorOptions({label, color, save, close}: ColorProps & {close: () => vo
   </section>
 }
 
-export function ColorPicker({label, color, children, save}: ColorProps & {children: ReactNode}) {
+export function ColorPicker({label, color, token, children, save}: ColorProps & {children: ReactNode}) {
   const request = useContext(RequestColors)
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -128,13 +129,13 @@ export function ColorPicker({label, color, children, save}: ColorProps & {childr
     if (next) request()
     setOpen(next)
   }
-  const content = open && <ColorOptions label={label} color={color} close={close}
+  const content = open && <ColorOptions label={label} color={color} token={token} close={close}
     save={value => {save(value); close()}}/>
   const button = <button type="button" title={name} aria-label={name} className="paint-trigger"
     aria-haspopup="dialog" aria-expanded={open} ref={trigger} onClick={compact ? () => toggle(true) : undefined}>
     <Swatch value={color}/><ChevronDown size={12} aria-hidden="true"/>
   </button>
-  return <section className="paint-field">
+  return <section className="paint-field" title={token && token.variable + ' · ' + colorText(color)}>
     {children}
     {compact ? <>
       {button}

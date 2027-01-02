@@ -1,6 +1,10 @@
 export type Scope = 'instance' | 'page' | 'all'
 export type Device = 'adaptive' | 'mobile' | 'tablet' | 'desktop'
 export type ThemeColor = { name:string; value:string; variable?:string }
+export type ColorBindings = Record<string, ThemeColor>
+export type FontFile = {path:string; family:string; weight:string; style:string}
+export type FontSample = {sample:string; weight:string; style:string}
+export type PageFont = {family:string; sources:string[]}
 export type CanvasCommand = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' |
   'horizontal' | 'vertical' | 'group' | 'ungroup' | 'auto-layout' | 'duplicate'
 export interface LayerNode {
@@ -74,13 +78,16 @@ export type Change =
   | { kind: 'ungroup' }
   | { kind: 'visibility'; hidden: boolean }
   | { kind: 'delete' }
-  | { kind: 'style'; styles: Record<string, string> } // CSS kebab-case
+  | { kind: 'style'; styles: Record<string, string>; fontFiles?: FontFile[] } // CSS kebab-case
   | { kind: 'text'; text: string }
   | { kind: 'image'; src: string; name: string } // data URL
   | { kind: 'move'; anchor: string; position: 'before' | 'after' | 'inside' }
   | { kind: 'layer'; direction: 'front' | 'back' }
   | { kind: 'note'; text: string }
 export type ToBridge =
+  | { type:'request-fonts'; id:string }
+  | ({ type:'font-sample'; id:string; family:string } & FontSample)
+  | { type:'font-assets'; files:(FontFile & {bytes:ArrayBuffer})[] }
   | { type: 'request-colors' }
   | { type: 'arrow'; dx: number; dy: number; shift: boolean }
   | { type: 'command'; action: CanvasCommand }
@@ -91,13 +98,15 @@ export type ToBridge =
   | { type: 'sync'; edits: Edit[]; editing: boolean; free: boolean; scope: Scope; device: Device; scale?: number; showLayers?: boolean; lastArrow?: string }
   | { type: 'parent' | 'deselect' | 'delete' | 'ping' | 'flush' }
 export type FromBridge =
+  | ({ type:'fonts'; id:string; families:PageFont[] } & FontSample)
+  | { type:'font-sample'; id:string; image:string }
   | { type: 'theme-colors'; colors: ThemeColor[] }
   | { type: 'layers'; layers: LayerNode[] }
   | { type: 'frame-tool' }
   | { type: 'cancel-place' }
   | { type: 'ready'; route: string }
-  | { type: 'contextmenu'; target: Target; others?: Target[]; x: number; y: number }
-  | { type: 'selection'; target: Target | null; others?: Target[] }
+  | { type: 'contextmenu'; target: Target; others?: Target[]; bindings?: ColorBindings; x: number; y: number }
+  | { type: 'selection'; target: Target | null; others?: Target[]; bindings?: ColorBindings }
   | { type: 'edit'; edit: Edit }
   | { type: 'edits'; edits: Edit[]; fromArrow?: boolean }
   | { type: 'undo' | 'redo' | 'flushed' }

@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {Theme} from '@astryxdesign/core/theme'
 import {Button} from '@astryxdesign/core/Button'
@@ -10,7 +10,7 @@ import {
   Copy, Frame, Group, Layers as LayersIcon, LayoutGrid, Ungroup, ListRestart, LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
   Slash, Smartphone, Sparkles, Tablet, Undo2, X, type LucideIcon,
 } from 'lucide-react'
-import type {CanvasCommand, LayerNode, Change, Device, Edit, FromBridge, InsertContent, Scope, Target, ThemeColor, ToBridge} from '../../protocol'
+import type {CanvasCommand, ColorBindings, LayerNode, Change, Device, Edit, FromBridge, InsertContent, Scope, Target, ThemeColor, ToBridge} from '../../protocol'
 import {breakpoint} from '../../resize'
 import {arrowShortcut, canvasShortcut, isDeleteShortcut} from '../../shortcuts'
 import type {Session, Status, Update} from '../../session'
@@ -19,6 +19,7 @@ import brandLogo from '../../../brand/lemmie-just-get-that.svg'
 import {Field, History, Inspector, MultiInspector, Note} from './Inspector'
 import {Layers} from './Layers'
 import {RequestColors, ThemeColors} from './ThemeColors'
+import {createFontBridge, FontContext, fontChange, type FontChoice} from './fonts'
 import {imageTypes, readImage} from './images'
 import {request, useSession, withoutEdits} from './session'
 import {lemmieTheme} from './themes/lemmie/lemmie'
@@ -90,6 +91,7 @@ function Editor({session}: {session: Session}) {
   const [compact, setCompact] = useState(() => window.matchMedia('(max-width:65rem)').matches)
   const [layers, setLayers] = useState<LayerNode[]>([])
   const [colors, setColors] = useState<ThemeColor[]>([])
+  const [bindings, setBindings] = useState<ColorBindings>({})
   const [targets, setTargets] = useState<Target[]>([])
   const target = targets.at(-1)
   const multi = targets.length > 1
@@ -112,6 +114,8 @@ function Editor({session}: {session: Session}) {
   const editing = edit && !locked
   const post = useCallback((message: ToBridge) => frame.current?.contentWindow?.postMessage(message, origin), [origin])
   const requestColors = useCallback(() => post({type:'request-colors'}),[post])
+  const fonts = useMemo(() => createFontBridge(post, notify), [post, notify])
+  useEffect(() => { if (connected) fonts.replay(edits,route) }, [fonts,connected,edits,route])
   const sync = useCallback(() => post({type:'sync', edits, editing, scope, free, device, scale, lastArrow, showLayers:showLayers && editing}),
     [post, edits, editing, scope, free, device, scale, lastArrow, showLayers])
   const command = (action:CanvasCommand) => post({type:'command', action})
@@ -168,6 +172,12 @@ function Editor({session}: {session: Session}) {
   }
   function commit(change: Change) {
     add(...targets.map(target => ({id: crypto.randomUUID(), target, viewport: {width, height}, scope, device, change})))
+  }
+  function chooseFont(choice:FontChoice) {
+    add(...targets.flatMap(target => {
+      const change = fontChange(choice,target,edits,activeDevice)
+      return change ? [{id:crypto.randomUUID(), target, viewport:{width,height}, scope, device, change}] : []
+    }))
   }
   function pageNote(text: string) {
     add({
@@ -281,10 +291,14 @@ function Editor({session}: {session: Session}) {
     function receive({source, origin: sender, data}: MessageEvent<FromBridge>) {
       if (source !== frame.current?.contentWindow || sender !== origin || !data) return
       switch (data.type) {
+        case 'fonts':
+        case 'font-sample': fonts.receive(data); break
         case 'theme-colors': setColors(data.colors); break
         case 'layers': setLayers(data.layers); break
         case 'frame-tool': if (editing) toggleFrame(); break
         case 'ready':
+          fonts.ready()
+          fonts.replay(edits,data.route)
           setConnected(true)
           setBlocked(false)
           setRoute(data.route)
@@ -320,6 +334,7 @@ function Editor({session}: {session: Session}) {
             setScope('instance')
             setDeviceOnly(false)
           }
+          setBindings(data.bindings ?? {})
           setTargets(next)
           break
         }
@@ -506,7 +521,8 @@ function Editor({session}: {session: Session}) {
           <Button label="Retry" size="sm" onClick={() => navigate(route)}/></section>}
         {locked && <Handoff state={state} reopen={() => submit('reopen')}/>}
       </section>
-      {showPanel && <RequestColors.Provider value={requestColors}><ThemeColors.Provider value={colors}>
+      {showPanel && <FontContext.Provider value={{bridge:fonts,choose:chooseFont}}>
+        <RequestColors.Provider value={requestColors}><ThemeColors.Provider value={colors}>
         <aside className={panel === 'history' ? 'changes' : undefined}
         onInput={e => setFieldDirty(!(e.target as HTMLElement).closest('form'))}
         onBlur={() => setFieldDirty(false)}>
@@ -519,13 +535,13 @@ function Editor({session}: {session: Session}) {
           discard={() => { if (confirm('Discard all draft changes?')) update({edits:[],redo:[]}) }}/>
           : multi ? <MultiInspector key={targets.map(t => t.selector).join('\n')} {...{targets, commit, command, device, setDevice}}
             deselect={() => post({type:'deselect'})} remove={() => post({type:'delete'})}/>
-          : target ? <Inspector key={target.route + target.selector} {...{target, commit, command, scope, setScope, device, setDevice}}
+          : target ? <Inspector key={target.route + target.selector} {...{target, bindings, commit, command, scope, setScope, device, setDevice}}
             replaceImage={replaceImage} edits={draft.edits} selectParent={() => post({type:'parent'})}
             reset={() => update({edits:withoutEdits(draft.edits, e => e.target.route === target.route &&
               e.target.selector === target.selector && e.change.kind !== 'wrap'), redo:[]})}/>
           : <section className="empty"><MousePointerClick size={24}/><p>Select an element on the page to edit it.</p>
             <Note label="Add page note" save={pageNote}/></section>}
-      </aside></ThemeColors.Provider></RequestColors.Provider>}
+      </aside></ThemeColors.Provider></RequestColors.Provider></FontContext.Provider>}
     </section>
     {notice && <button className="toast" role="status" onClick={() => setNotice('')}>{notice}<X size={14}/></button>}
   </section>

@@ -1,4 +1,4 @@
-import type { ThemeColor } from '../protocol'
+import type { ColorBindings, ThemeColor } from '../protocol'
 
 const transparent = 'rgba(0, 0, 0, 0)'
 const invalid = /^(?:initial|inherit|unset|revert|revert-layer)$|(?:url|var|env|attr)\s*\(/i
@@ -15,7 +15,7 @@ function tokenName(variable: string) {
 
 // Read the active cascade, including inherited aliases and stylesheets whose
 // CSS rules are cross-origin. The innermost definition wins for a given name.
-function tokens(scope: Element) {
+function tokens(scope: Element, only?: Set<string>) {
   const seen = new Set<string>()
   const entries: {variable: string; swatch: HTMLElement}[] = []
   const swatches = new Map<string, HTMLElement>()
@@ -27,7 +27,7 @@ function tokens(scope: Element) {
   const shadow = probes.attachShadow({mode:'closed'})
   for (let node: Element | null = scope; node; node = node.parentElement) {
     const style = getComputedStyle(node)
-    for (const variable of style) {
+    for (const variable of only ?? style) {
       if (!variable.startsWith('--') || seen.has(variable) || !/^--[\p{L}\p{N}_-]+$/u.test(variable)) continue
       seen.add(variable)
       const value = style.getPropertyValue(variable).trim()
@@ -41,6 +41,7 @@ function tokens(scope: Element) {
       }
       entries.push({variable, swatch})
     }
+    if (only) break
   }
   if (!entries.length) return []
 
@@ -55,6 +56,72 @@ function tokens(scope: Element) {
   } finally {
     probes.remove()
   }
+}
+
+function* styleRules(source: CSSStyleSheet | CSSGroupingRule): Generator<CSSStyleRule> {
+  if (source instanceof CSSStyleSheet && (source.disabled ||
+    (source.media?.mediaText && !matchMedia(source.media.mediaText).matches))) return
+  let rules: CSSRuleList
+  try { rules = source.cssRules } catch { return } // Cross-origin stylesheet.
+  for (const rule of rules) {
+    if (rule instanceof CSSStyleRule) yield rule
+    else if (rule instanceof CSSImportRule && rule.styleSheet) yield* styleRules(rule.styleSheet)
+    else if ('cssRules' in rule && !(rule instanceof CSSKeyframesRule)) {
+      if (rule instanceof CSSMediaRule && !matchMedia(rule.conditionText).matches) continue
+      if (rule instanceof CSSSupportsRule && !CSS.supports(rule.conditionText)) continue
+      yield* styleRules(rule as CSSGroupingRule)
+    }
+  }
+}
+
+// Computed colors alone lose the distinction between an alias, its source
+// and an unrelated literal. Read the declaration, then check its rendered
+// value. Only text color inherits from the nearest styled ancestor.
+export function colorBindings(node: HTMLElement | SVGElement, styles: Record<string,string>): ColorBindings {
+  const declarations = new Map<string, {owner: Element; variables: string[]; important: boolean}>()
+  function read(owner: Element, rule: CSSStyleDeclaration) {
+    for (const prop of owner === node ? ['color','background-color','border-color'] : ['color']) {
+      const key = rule.getPropertyValue(prop) ? prop : prop.replace('-color', '')
+      const value = rule.getPropertyValue(key)
+      if (!value || /^(inherit|unset|currentcolor)$/i.test(value)) continue
+      const previous = declarations.get(prop)
+      const important = rule.getPropertyPriority(key) === 'important'
+      if (previous && owner !== previous.owner && owner.contains(previous.owner)) continue
+      if (previous?.owner === owner && previous.important && !important) continue
+      // Keep competing references until the browser's computed value can
+      // rule out a later declaration with lower selector specificity.
+      const variable = value.match(/(?:^|\s)var\(\s*(--[\p{L}\p{N}_-]+)\s*[,)]/u)?.[1]
+      const variables = variable && previous?.owner === owner && previous.important === important
+        ? previous.variables : []
+      if (variable) variables.push(variable)
+      declarations.set(prop, {owner, variables, important})
+    }
+  }
+  for (const sheet of [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])]) {
+    for (const rule of styleRules(sheet)) {
+      const {style} = rule
+      if (!style.color && !style.backgroundColor && !style.background && !style.borderColor && !style.border) continue
+      const selector = rule.selectorText
+      let owner: Element | null
+      try { owner = style.color ? node.closest(selector) : node.matches(selector) ? node : null }
+      catch { continue } // Namespaced selectors can be valid only within their stylesheet.
+      if (owner) read(owner, style)
+    }
+  }
+  for (let owner: HTMLElement | SVGElement | null = node; owner; owner = owner.parentElement) read(owner, owner.style)
+
+  const result: ColorBindings = {}
+  // Resolve inherited text in the declaring element's scope. Its children
+  // can redefine the same variable without changing their inherited color.
+  for (const [prop, {owner, variables}] of declarations) {
+    if (!variables.length) continue
+    const colors = tokens(owner, new Set(variables))
+    for (const variable of variables) {
+      const token = colors.find(item => item.variable === variable && item.value === styles[prop])
+      if (token) result[prop] = token
+    }
+  }
+  return result
 }
 
 // A theme can also consist entirely of hard-coded CSS. Sample rendered
