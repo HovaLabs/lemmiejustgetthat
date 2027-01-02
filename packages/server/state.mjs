@@ -42,17 +42,26 @@ function validateImage(src) {
   }
 }
 
+function generated(id, target) {
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) ||
+      target.selector !== '#visual-edit-' + id) problem('Invalid insertion target')
+}
+
+function reference(source, target) {
+  return typeof source?.selector === 'string' && source.selector.trim() && source.selector !== target.selector &&
+    source.route === target.route && typeof source.tag === 'string' && source.tag && source.attributes &&
+    typeof source.attributes === 'object'
+}
+
 function validateInsert({id, target, change}) {
   const {container, content, x, y, width, scroll} = change
-  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(id) ||
-      target.selector !== '#visual-edit-' + id || typeof container?.selector !== 'string' ||
-      !container.selector.trim() || container.selector === target.selector || container.route !== target.route ||
-      typeof container.tag !== 'string' || !container.tag || !container.attributes ||
-      typeof container.attributes !== 'object') problem('Invalid insertion target')
+  generated(id, target)
+  if (!reference(container, target)) problem('Invalid insertion target')
   if (![x, y].every(value => Number.isFinite(value) && value >= 0 && value <= 1) ||
       (scroll !== undefined && (!Number.isFinite(scroll?.top) || !Number.isFinite(scroll?.left))) ||
       !Number.isFinite(width) || width <= 0) problem('Invalid insertion position or width')
   if (content?.kind === 'text' && target.tag === 'p' && typeof content.text === 'string') return
+  if (content?.kind === 'frame' && target.tag === 'div' && Number.isFinite(content.height) && content.height > 0) return
   if (content?.kind === 'line' && target.tag === 'span' && Number.isFinite(content.angle) &&
       Number.isFinite(content.thickness) && content.thickness > 0 &&
       typeof content.color === 'string' && /^#[a-f0-9]{6}$/i.test(content.color)) return
@@ -82,6 +91,26 @@ export function draft({edits, redo = [], redoBatchSize}) {
       !['instance', 'page', 'all'].includes(scope) ||
       !['adaptive', 'mobile', 'tablet', 'desktop'].includes(device)) problem('Invalid edit target or scope')
     switch (change?.kind) {
+      case 'duplicate':
+        generated(edit.id, target)
+        if (!reference(change.source, target) || change.source.tag !== target.tag ||
+          ['html','head','body','script','iframe','object','embed','style','link','meta','base'].includes(target.tag) ||
+          !Number.isFinite(change.dx) || !Number.isFinite(change.dy)) problem('Invalid duplicate')
+        if (lines.get(change.source.selector) === target.route) lines.set(target.selector, target.route)
+        break
+      case 'wrap':
+        generated(edit.id, target)
+        if (target.tag !== 'div' || !['group','row','column'].includes(change.layout) ||
+          !Number.isFinite(change.gap) || change.gap < 0 || !Array.isArray(change.members) || !change.members.length ||
+          !change.members.every(item => reference(item, target) && !['html','head','body'].includes(item.tag)) ||
+          new Set(change.members.map(item => item.selector)).size !== change.members.length) problem('Invalid frame members')
+        break
+      case 'ungroup':
+        if (target.tag !== 'div' || !target.selector.startsWith('#visual-edit-')) problem('Invalid group')
+        break
+      case 'visibility':
+        if (typeof change.hidden !== 'boolean' || ['html','head','body'].includes(target.tag)) problem('Invalid visibility')
+        break
       case 'delete':
         if (!target.tag || ['html', 'head', 'body'].includes(target.tag)) problem('Invalid deletion target')
         break

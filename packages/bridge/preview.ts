@@ -1,8 +1,9 @@
 import type { Edit, LinePath, Target } from '../protocol'
 import { breakpoint } from '../resize'
-import { createLayer, isLayer } from './insert'
+import { createLayer, isLayer, isLine } from './insert'
+import { copyNode, measureChildren, preserveLayoutSizes, releaseGroup, wrapNodes } from './structure'
 import { maxLineLength, renderStroke } from './line'
-import { rememberOrder, route, textNode } from './target'
+import { rememberOrder, route, selector, textNode } from './target'
 
 export type Editable = HTMLElement | SVGElement
 
@@ -96,6 +97,7 @@ export function preview() {
   const nodes = new Map<string, Editable>()
   const missing = new Set<string>()
   const deleted = new Set<Editable>()
+  const hidden = new Set<Editable>()
   const lines = new Map<Editable, {drawnAt: number; shape?: LinePath}>()
   let active: Edit[] = []
   let context = ''
@@ -105,6 +107,7 @@ export function preview() {
     nodes.clear()
     missing.clear()
     deleted.clear()
+    hidden.clear()
     lines.clear()
   }
 
@@ -123,6 +126,7 @@ export function preview() {
   return {
     reset,
     isDeleted,
+    hidden,
     find(target: Target) {
       const node = nodes.get(target.selector) || find(target.selector)
       return node && target.route === route() && matches(node, target) && !isDeleted(node) ? node : null
@@ -149,17 +153,52 @@ export function preview() {
       reset()
 
       const notes: { node: Element; text: string }[] = []
+      function resolve(target: Target) {
+        const node = find(target.selector)
+        if (node && matches(node, target)) nodes.set(target.selector, node)
+      }
       for (const { target, change } of next) {
-        const original = change.kind === 'insert' ? change.container : target
-        const node = find(original.selector)
-        if (node && matches(node, original)) nodes.set(original.selector, node)
+        if (change.kind === 'wrap') change.members.forEach(resolve)
+        else resolve(change.kind === 'insert' ? change.container : change.kind === 'duplicate' ? change.source : target)
         if (change.kind === 'move') {
           const anchor = find(change.anchor)
           if (anchor) nodes.set(change.anchor, anchor)
         }
       }
       const editedCopy = new Set<Editable>()
+      const groups = new Map<Element, (() => void)[]>()
       for (const { target, change, id, viewport } of next) {
+        if (change.kind === 'duplicate' || change.kind === 'wrap') {
+          if (find(target.selector)) { missing.add(id); continue }
+          let created: Editable | undefined
+          if (change.kind === 'duplicate') {
+            const source = nodes.get(change.source.selector)
+            if (source?.parentElement && source !== document.body && matches(source, change.source)) {
+              created = copyNode(source, 'visual-edit-' + id, change.dx, change.dy, undo, node => isDeleted(node) || [...hidden].some(root => root.contains(node)))
+              if (isLine(source)) lines.set(created, {...lines.get(source), drawnAt:viewport.width})
+              if (created.childElementCount) {
+                // Subsequent edits can address a descendant of a deep duplicate.
+                for (const child of created.querySelectorAll('*')) {
+                  if (child instanceof HTMLElement || child instanceof SVGElement) nodes.set(selector(child), child)
+                }
+              }
+            }
+          } else {
+            const members = change.members.map(item => nodes.get(item.selector))
+            if (members.every((n): n is Editable => !!n && n !== document.body && !!n.parentElement)) {
+              const restore: (() => void)[] = []
+              created = wrapNodes(members, change, 'visual-edit-' + id, restore, previous.get(target.selector))
+              if (created) {
+                groups.set(created, restore)
+                undo.push(() => { while (restore.length) restore.pop()!() })
+              }
+            }
+          }
+          if (!created) { missing.add(id); continue }
+          nodes.set(target.selector, created)
+          editedCopy.add(created)
+          continue
+        }
         if (change.kind === 'insert') {
           const container = nodes.get(change.container.selector)
           if (!(container instanceof HTMLElement) || !matches(container, change.container) || find(target.selector)) {
@@ -172,6 +211,9 @@ export function preview() {
             undo.push(styles(container, {position:'relative'}))
           }
           container.append(node)
+          if (container.hasAttribute('data-visual-frame') && !isLine(node)) {
+            undo.push(styles(node,{position:'relative',inset:'auto','min-width':'0'}))
+          }
           if (change.content.kind === 'line') lines.set(node, {drawnAt:viewport.width})
           nodes.set(target.selector, node)
           editedCopy.add(node)
@@ -185,10 +227,30 @@ export function preview() {
         }
         if (change.kind === 'delete' && node !== document.body && document.body.contains(node)) {
           deleted.add(node)
+        } else if (change.kind === 'visibility') {
+          if (change.hidden) hidden.add(node)
+          else hidden.delete(node)
+        } else if (change.kind === 'ungroup' && groups.has(node)) {
+          const restore = groups.get(node)!
+          releaseGroup(node, restore, undo)
+          nodes.delete(target.selector)
         } else if (change.kind === 'path' && lines.has(node)) {
           lines.get(node)!.shape = change
         } else if (change.kind === 'style') {
+          const children = change.styles.display === 'flex' && !/flex|grid/.test(getComputedStyle(node).display)
+            ? measureChildren(node) : undefined
+          if (node.hasAttribute('data-visual-group') && ['flex','grid'].includes(change.styles.display)) {
+            undo.push(styles(node,{'pointer-events':'auto'}))
+            node.removeAttribute('data-visual-group')
+            node.setAttribute('data-visual-frame', '')
+            undo.push(() => { node.removeAttribute('data-visual-frame'); node.setAttribute('data-visual-group','') })
+            for (const child of node.children) {
+              if (child instanceof HTMLElement || child instanceof SVGElement)
+                undo.push(styles(child,{position:'relative',inset:'auto',margin:'0','max-width':'100%'}))
+            }
+          }
           undo.push(styles(node, change.styles))
+          if (children) preserveLayoutSizes(node, children, undo)
         } else if (change.kind === 'layer' && node.parentElement) {
           undo.push(layer(node, change.direction))
         } else if (change.kind === 'image' && node instanceof HTMLImageElement) {
@@ -218,6 +280,9 @@ export function preview() {
           const nextSibling = node.nextSibling
           const point = change.position === 'inside' ? null : change.position === 'after' ? anchor.nextSibling : anchor
           destination.insertBefore(node, point)
+          if (destination !== parent && destination.hasAttribute('data-visual-frame') && !isLine(node)) {
+            undo.push(styles(node,{position:'relative',inset:'auto',margin:'0',translate:'none','max-width':'100%'}))
+          }
           undo.push(() => {
             if (node.parentElement === destination && parent.isConnected) {
               parent.insertBefore(node, nextSibling?.parentNode === parent ? nextSibling : null)
@@ -231,6 +296,7 @@ export function preview() {
       // Keep framework-owned nodes and their listeners intact. Apply last so
       // an earlier device-specific display override can't undo a deletion.
       for (const node of deleted) undo.push(styles(node, {display:'none'}))
+      for (const node of hidden) undo.push(styles(node, {display:'none'}))
       return { notes: notes.filter(({node}) => !isDeleted(node)), missing: missing.size }
     }
   }

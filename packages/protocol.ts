@@ -1,5 +1,18 @@
 export type Scope = 'instance' | 'page' | 'all'
 export type Device = 'adaptive' | 'mobile' | 'tablet' | 'desktop'
+export type ThemeColor = { name:string; value:string; variable?:string }
+export type CanvasCommand = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom' |
+  'horizontal' | 'vertical' | 'group' | 'ungroup' | 'auto-layout' | 'duplicate'
+export interface LayerNode {
+  selector: string
+  parent?: string
+  tag: string
+  name: string
+  source?: string
+  hidden: boolean
+  locked: boolean
+  container: boolean
+}
 export interface Target {
   selector: string
   tag: string
@@ -14,6 +27,9 @@ export interface Target {
   source?: string
   canEditText: boolean
   isTextBox?: boolean
+  isLine?: boolean
+  structure?: 'frame' | 'group'
+  sizing?: {width: string; height: string}
   pathLength?: number // length along the curved stroke, in CSS pixels
 }
 export interface Edit {
@@ -26,6 +42,7 @@ export interface Edit {
   change: Change
 }
 export type InsertContent =
+  | { kind: 'frame'; height: number }
   | { kind: 'text'; text: string }
   | { kind: 'image'; src: string; name: string; width: number; height: number }
   | { kind: 'line'; angle: number; thickness: number; color: string }
@@ -52,6 +69,10 @@ export interface LinePath {
 export type Change =
   | Insertion
   | LinePath
+  | { kind: 'duplicate'; source: Target; dx: number; dy: number }
+  | { kind: 'wrap'; layout: 'group' | 'row' | 'column'; members: Target[]; gap: number }
+  | { kind: 'ungroup' }
+  | { kind: 'visibility'; hidden: boolean }
   | { kind: 'delete' }
   | { kind: 'style'; styles: Record<string, string> } // CSS kebab-case
   | { kind: 'text'; text: string }
@@ -60,18 +81,25 @@ export type Change =
   | { kind: 'layer'; direction: 'front' | 'back' }
   | { kind: 'note'; text: string }
 export type ToBridge =
+  | { type: 'request-colors' }
+  | { type: 'arrow'; dx: number; dy: number; shift: boolean }
+  | { type: 'command'; action: CanvasCommand }
+  | { type: 'layer-action'; selector: string; action: 'select' | 'hover' | 'lock' | 'hide' | 'rename' | 'move'; value?: string; position?: 'inside' | 'before' | 'after'; shift?: boolean }
   | { type: 'place'; content: InsertContent | null }
   | { type: 'place-center' }
   | { type: 'select'; target: Target }
-  | { type: 'sync'; edits: Edit[]; editing: boolean; free: boolean; scope: Scope; device: Device }
+  | { type: 'sync'; edits: Edit[]; editing: boolean; free: boolean; scope: Scope; device: Device; scale?: number; showLayers?: boolean; lastArrow?: string }
   | { type: 'parent' | 'deselect' | 'delete' | 'ping' | 'flush' }
 export type FromBridge =
+  | { type: 'theme-colors'; colors: ThemeColor[] }
+  | { type: 'layers'; layers: LayerNode[] }
+  | { type: 'frame-tool' }
   | { type: 'cancel-place' }
   | { type: 'ready'; route: string }
   | { type: 'contextmenu'; target: Target; others?: Target[]; x: number; y: number }
   | { type: 'selection'; target: Target | null; others?: Target[] }
   | { type: 'edit'; edit: Edit }
-  | { type: 'edits'; edits: Edit[] }
+  | { type: 'edits'; edits: Edit[]; fromArrow?: boolean }
   | { type: 'undo' | 'redo' | 'flushed' }
   | { type: 'typing'; active: boolean }
   | { type: 'warning'; message: string }

@@ -3,7 +3,7 @@ import { resizeBox, resizeTextBox } from '../resize'
 import { isLayer, isLine } from './insert'
 import { dragPoint, lineFrame, lineTransform, renderStroke, segment, snapEnd } from './line'
 import { type Editable, styles } from './preview'
-import { selector } from './target'
+import { inspect, selector } from './target'
 import type { overlay } from './overlay'
 
 type Guide = ReturnType<typeof overlay>['guide']
@@ -12,6 +12,76 @@ export function moveOffset(node: Editable, target: Target, dx: number, dy: numbe
   // Non-replaced inline text ignores CSS translate.
   return target.isTextBox && target.styles.display === 'inline'
     ? inlineOffset(node, dx, dy) : offset(target, dx, dy)
+}
+
+// A click can land on content inside an item, such as the summary inside
+// a details row. Resolve the row for ordering only, leaving selection intact.
+function layoutItem(node: Editable): Editable | undefined {
+  while (node.parentElement) {
+    const parent = node.parentElement
+    if (/flex|grid/.test(getComputedStyle(parent).display)) return node
+    const {position} = getComputedStyle(node)
+    if (position === 'absolute' || position === 'fixed' || parent.hasAttribute('data-visual-group')) return
+    node = parent
+  }
+}
+
+// An empty move list consumes an arrow at the edge of a layout. Undefined
+// leaves the key available for a normal pixel nudge.
+export function reorderByArrow(selection: Editable[], dx: number, dy: number, locked: (node: Element) => boolean) {
+  const selected = new Set<Element>()
+  let parent: HTMLElement | undefined
+  for (const node of selection) {
+    const item = layoutItem(node)
+    if (!item?.parentElement || (parent && item.parentElement !== parent)) return
+    parent = item.parentElement
+    selected.add(item)
+  }
+  if (!parent) return
+  const css = getComputedStyle(parent)
+  const flex = css.display.includes('flex')
+  let column = flex ? css.flexDirection.startsWith('column') : css.gridAutoFlow.includes('column')
+  // A one-track grid wraps after every item, e.g. a card grid on mobile.
+  if (!flex) {
+    const tracks = column ? css.gridTemplateRows : css.gridTemplateColumns
+    if (!tracks.replace(/\[.*?\]/g, '').trim().includes(' ')) column = !column
+  }
+  const vertical = css.writingMode !== 'horizontal-tb'
+  const step = column !== vertical ? dy : dx
+  if (!step) return
+  const reversedAxis = column ? css.writingMode.endsWith('-rl') : css.direction === 'rtl'
+  const reversed = reversedAxis !== (flex && css.flexDirection.endsWith('-reverse'))
+  const forward = (step > 0) !== reversed
+
+  const items: {node: Editable; order: number}[] = []
+  for (const node of parent.children) {
+    if (!(node instanceof HTMLElement || node instanceof SVGElement) || node.hasAttribute('data-visual-spacer')) continue
+    const style = getComputedStyle(node)
+    if (style.display === 'none' || style.display === 'contents' || style.visibility !== 'visible' ||
+        style.position === 'absolute' || style.position === 'fixed') {
+      if (selected.has(node)) return
+      continue
+    }
+    items.push({node, order: Number(style.order)})
+  }
+  items.sort((a, b) => a.order - b.order)
+  // Start at the destination end. Each contiguous run crosses one neighbor,
+  // keeping its internal order even when it was selected in reverse.
+  if (forward) items.reverse()
+  const moves: {target: Target; operation: Change}[] = []
+  let anchor: typeof items[number] | undefined
+  for (const item of items) {
+    if (!selected.has(item.node)) {
+      anchor = item
+    } else if (anchor && !locked(anchor.node)) {
+      const target = inspect(item.node)
+      moves.push({target, operation: {kind:'move', anchor:selector(anchor.node), position:forward ? 'after' : 'before'}})
+      if (anchor.order !== item.order) {
+        moves.push({target, operation: {kind:'style', styles:{order:String(anchor.order)}}})
+      }
+    }
+  }
+  return moves
 }
 
 function offset(target: Target, dx: number, dy: number) {
@@ -100,14 +170,14 @@ function dropContainer(node: Editable, parent: HTMLElement, x: number, y: number
   return peer
 }
 
-function snap(node: Editable, x: number, y: number, guide: Guide): Change | undefined {
+export function reorderAt(node: Editable, x: number, y: number, guide?: Guide): Change | undefined {
   if (!node.parentElement || node.parentElement === document.documentElement) return
   const parent = dropContainer(node, node.parentElement, x, y)
   if (parent !== node.parentElement && !parent.children.length) {
-    guide(parent)
+    guide?.(parent)
     return {kind:'move', anchor:selector(parent), position:'inside'}
   }
-  const siblings = [...parent.children].filter(el => el !== node && !isLayer(el) && !el.matches('script,style,link'))
+  const siblings = [...parent.children].filter(el => el !== node && !isLayer(el) && !el.matches('script,style,link,[data-visual-spacer]'))
   let closest: Element | undefined
   let distance = 22
   for (const sibling of siblings) {
@@ -128,7 +198,7 @@ function snap(node: Editable, x: number, y: number, guide: Guide): Change | unde
   const reverse = (horizontal && direction === 'rtl') !== (display.includes('flex') && flexDirection.endsWith('-reverse'))
   const far = horizontal ? x >= rect.left + rect.width / 2 : y >= rect.top + rect.height / 2
   const after = far !== reverse
-  guide(closest, far, horizontal)
+  guide?.(closest, far, horizontal)
   return { kind: 'move', anchor: selector(closest), position: after ? 'after' : 'before' }
 }
 
@@ -144,17 +214,19 @@ export function beginGesture(node: Editable, target: Target, handle: string, sta
 
   return {
     id: start.pointerId,
-    move(event: PointerEvent, free: boolean) {
+    move(event: PointerEvent, free: boolean, delta?: {x: number; y: number}) {
       if (start.pointerId !== event.pointerId) return
-      const dx = handle === 'n' || handle === 's' ? 0 : Math.round(event.clientX - start.clientX)
-      const dy = handle === 'e' || handle === 'w' ? 0 : Math.round(event.clientY - start.clientY)
-      if (!dragging && Math.hypot(dx, dy) < 5) return
+      const rawX = handle === 'n' || handle === 's' ? 0 : Math.round(event.clientX - start.clientX)
+      const rawY = handle === 'e' || handle === 'w' ? 0 : Math.round(event.clientY - start.clientY)
+      if (!dragging && Math.hypot(rawX, rawY) < 5) return
+      const dx = delta?.x ?? rawX
+      const dy = delta?.y ?? rawY
       dragging = true
       release?.()
       release = undefined
       guide()
       const move = handle === 'move'
-      if (!move && !dx && !dy) {
+      if (!dx && !dy) {
         if (line) renderStroke(node)
         operation = undefined
         return
@@ -173,7 +245,7 @@ export function beginGesture(node: Editable, target: Target, handle: string, sta
         : reflow ? resizeTextBox(target, Math.max(8, target.box.width + outward))
         : resize(target, handle, dx, dy, event.shiftKey)
       const snapped = move && !free && !event.altKey && !isLayer(node)
-        ? snap(node, event.clientX, event.clientY, guide) : undefined
+        ? reorderAt(node, event.clientX, event.clientY, guide) : undefined
       operation = snapped || { kind: 'style', styles: patch }
       release = styles(node, { ...patch, transition: 'none', ...(line ? {'max-width':'none'} : {}), ...(snapped ? { opacity: '0.6' } : {}) })
       if (line) renderStroke(node)

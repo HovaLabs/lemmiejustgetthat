@@ -7,18 +7,20 @@ import {IconButton} from '@astryxdesign/core/IconButton'
 import {HStack, VStack} from '@astryxdesign/core/Layout'
 import {
   ArrowUpRight, BringToFront, CheckCheck, Eye, History as HistoryIcon, ImagePlus, ImageUp, SendToBack, Type,
-  ListRestart, LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
+  Copy, Frame, Group, Layers as LayersIcon, LayoutGrid, Ungroup, ListRestart, LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
   Slash, Smartphone, Sparkles, Tablet, Undo2, X, type LucideIcon,
 } from 'lucide-react'
-import type {Change, Device, Edit, FromBridge, InsertContent, Scope, Target, ToBridge} from '../../protocol'
+import type {CanvasCommand, LayerNode, Change, Device, Edit, FromBridge, InsertContent, Scope, Target, ThemeColor, ToBridge} from '../../protocol'
 import {breakpoint} from '../../resize'
-import {isDeleteShortcut} from '../../shortcuts'
+import {arrowShortcut, canvasShortcut, isDeleteShortcut} from '../../shortcuts'
 import type {Session, Status, Update} from '../../session'
 import brandIcon from '../../../brand/lemmie.svg'
 import brandLogo from '../../../brand/lemmie-just-get-that.svg'
 import {Field, History, Inspector, MultiInspector, Note} from './Inspector'
+import {Layers} from './Layers'
+import {RequestColors, ThemeColors} from './ThemeColors'
 import {imageTypes, readImage} from './images'
-import {request, useSession} from './session'
+import {request, useSession, withoutEdits} from './session'
 import {lemmieTheme} from './themes/lemmie/lemmie'
 
 const devices = {
@@ -84,6 +86,10 @@ function Editor({session}: {session: Session}) {
   const fileRequest = useRef(0)
   const newlyPlaced = useRef('')
   const [panel, setPanel] = useState<'history' | 'inspector' | null>(null)
+  const [showLayers, setShowLayers] = useState(false)
+  const [compact, setCompact] = useState(() => window.matchMedia('(max-width:65rem)').matches)
+  const [layers, setLayers] = useState<LayerNode[]>([])
+  const [colors, setColors] = useState<ThemeColor[]>([])
   const [targets, setTargets] = useState<Target[]>([])
   const target = targets.at(-1)
   const multi = targets.length > 1
@@ -95,6 +101,7 @@ function Editor({session}: {session: Session}) {
   const [connected, setConnected] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const [typing, setTyping] = useState(false)
+  const [lastArrow, setLastArrow] = useState<string>()
   const [fieldDirty, setFieldDirty] = useState(false)
   const flush = useRef<{timer: number; action: DraftAction} | null>(null)
   const [src, setSrc] = useState(session.previewUrl)
@@ -104,9 +111,16 @@ function Editor({session}: {session: Session}) {
   const height = Math.max(180, Math.floor(area.height / scale))
   const editing = edit && !locked
   const post = useCallback((message: ToBridge) => frame.current?.contentWindow?.postMessage(message, origin), [origin])
-  const sync = useCallback(() => post({type:'sync', edits, editing, scope, free, device}),
-    [post, edits, editing, scope, free, device])
-  const showPanel = edit && !locked && panel
+  const requestColors = useCallback(() => post({type:'request-colors'}),[post])
+  const sync = useCallback(() => post({type:'sync', edits, editing, scope, free, device, scale, lastArrow, showLayers:showLayers && editing}),
+    [post, edits, editing, scope, free, device, scale, lastArrow, showLayers])
+  const command = (action:CanvasCommand) => post({type:'command', action})
+  const toggleFrame = () => place(placing === 'frame' ? null : {kind:'frame',height:160})
+  const showPanel = edit && !locked && !(compact && showLayers) && panel
+  function togglePanel(name:'history'|'inspector') {
+    if (compact) setShowLayers(false)
+    setPanel(showPanel === name ? null : name)
+  }
   const chooseWidth = (w: number) => {
     setWidth(w)
     setFull(false)
@@ -150,10 +164,7 @@ function Editor({session}: {session: Session}) {
   const replaceImage = () => chooseImage('replace')
   function removeEdit(id: string) {
     const {edits} = latest.current
-    const insertion = edits.find(e => e.id === id && e.change.kind === 'insert')
-    // Edits to a newly added layer cannot exist without its creation.
-    update({edits: edits.filter(e => e.id !== id && (!insertion ||
-      e.target.route !== insertion.target.route || e.target.selector !== insertion.target.selector)), redo: []})
+    update({edits: withoutEdits(edits, e => e.id === id), redo: []})
   }
   function commit(change: Change) {
     add(...targets.map(target => ({id: crypto.randomUUID(), target, viewport: {width, height}, scope, device, change})))
@@ -230,6 +241,7 @@ function Editor({session}: {session: Session}) {
     function resize() {
       if (window.innerWidth === previous) return
       previous = window.innerWidth
+      setCompact(window.matchMedia('(max-width:65rem)').matches)
       setWidth(browserWidth())
     }
     window.addEventListener('resize', resize)
@@ -269,6 +281,9 @@ function Editor({session}: {session: Session}) {
     function receive({source, origin: sender, data}: MessageEvent<FromBridge>) {
       if (source !== frame.current?.contentWindow || sender !== origin || !data) return
       switch (data.type) {
+        case 'theme-colors': setColors(data.colors); break
+        case 'layers': setLayers(data.layers); break
+        case 'frame-tool': if (editing) toggleFrame(); break
         case 'ready':
           setConnected(true)
           setBlocked(false)
@@ -319,6 +334,7 @@ function Editor({session}: {session: Session}) {
           if (!locked) add(data.edit)
           break
         case 'edits':
+          if (data.fromArrow) setLastArrow(data.edits.at(-1)?.id)
           if (!locked) add(...data.edits)
           break
         case 'typing': setTyping(data.active); break
@@ -336,13 +352,28 @@ function Editor({session}: {session: Session}) {
       }
     }
     function shortcut(e: KeyboardEvent) {
-      if (menuOpen) return
+      if (menuOpen || e.defaultPrevented) return
       if (editing && target && !typing && !placing && isDeleteShortcut(e)) {
         e.preventDefault()
         post({type:'delete'})
         return
       }
       if ((e.target as HTMLElement)?.matches('input,textarea,select,[contenteditable]')) return
+      // Preserve arrow navigation in the layer tree, menus and form controls.
+      const arrow = arrowShortcut(e)
+      if (arrow && editing && target && !typing && !placing && (e.target === document.body ||
+          (e.target instanceof HTMLButtonElement && e.target.matches('.toolbar button, .palette button')))) {
+        e.preventDefault()
+        post(arrow)
+        return
+      }
+      const shortcut = canvasShortcut(e)
+      if (shortcut && editing && !typing && !placing && (target || shortcut === 'frame')) {
+        e.preventDefault()
+        if (shortcut === 'frame') toggleFrame()
+        else command(shortcut)
+        return
+      }
       if (e.key === 'Escape') {
         place(null)
         if (multi) post({type:'deselect'})
@@ -385,7 +416,7 @@ function Editor({session}: {session: Session}) {
         <Tool label="Redo" icon={Redo2} click={redo} disabled={!draft.redo.length || locked}/>
         <Tool label="Undo all changes" icon={ListRestart} showLabel click={() => runAction('undoAll')} disabled={!hasChanges || locked}/>
         <Tool label="Changes" icon={HistoryIcon} selected={showPanel === 'history'}
-          click={() => { setEdit(true); setPanel(showPanel === 'history' ? null : 'history') }} disabled={locked}/>
+          click={() => { setEdit(true); togglePanel('history') }} disabled={locked}/>
         <button className="apply" onClick={() => runAction('apply')} aria-live="polite"
           disabled={!hasChanges || (locked && !retry) || !online}>
           {activity ? <>{state.status === 'queued' ? <CheckCheck size={15}/> : <LoaderCircle className="spin" size={15}/>} {activity}</>
@@ -394,10 +425,11 @@ function Editor({session}: {session: Session}) {
       </HStack>
     </header>
     <section className="workbench">
+      {editing && showLayers && <Layers {...{layers,targets,post}} close={() => setShowLayers(false)}/>}
       <section className="canvas">
         <header className="framebar">
           {placing ? <HStack gap={1} vAlign="center" className="placing">
-            <strong role="status">{placing === 'line' ? 'Drag to draw a line' : 'Click to place ' + placing}</strong>
+            <strong role="status">{placing === 'line' ? 'Drag to draw a line' : placing === 'frame' ? 'Drag to draw a frame' : 'Click to place ' + placing}</strong>
             <Tool label="Cancel placement" icon={X} click={() => place(null)}/>
           </HStack> : <HStack gap={1} vAlign="center" className="address">
             <Tool label="Refresh page" icon={RotateCw} click={() => navigate(route)}/>
@@ -430,6 +462,11 @@ function Editor({session}: {session: Session}) {
               menuWidth="12rem" items={[
                 {label:'Send to front', icon:<BringToFront size={16}/>, onClick:() => commit({kind:'layer',direction:'front'})},
                 {label:'Send to back', icon:<SendToBack size={16}/>, onClick:() => commit({kind:'layer',direction:'back'})},
+                {label:'Duplicate', icon:<Copy size={16}/>, onClick:() => command('duplicate')},
+                ...(multi ? [{label:'Group', icon:<Group size={16}/>, onClick:() => command('group')}] : []),
+                ...(target?.structure && !multi && edits.some(e => e.change.kind === 'wrap' && e.target.selector === target.selector)
+                  ? [{label:'Ungroup', icon:<Ungroup size={16}/>, onClick:() => command('ungroup')}] : []),
+                {label:'Auto layout', icon:<LayoutGrid size={16}/>, onClick:() => command('auto-layout')},
                 ...(!multi && target?.tag === 'img' ? [{label:'Replace image', icon:<ImageUp size={16}/>, onClick:replaceImage}] : []),
               ]}>
               <iframe title="Website preview" src={src} ref={frame}
@@ -444,13 +481,15 @@ function Editor({session}: {session: Session}) {
             placing ? 'Enter to center · Esc to cancel' :
             draft.redoBatchSize ? 'All changes undone · Redo to restore them' :
             multi ? 'Shift-click to toggle · Drag to move together' :
-            target?.tag === 'span' && target.selector.startsWith('#visual-edit-') ? 'Double-click to add a point · Click a dot to curve' :
+            target?.isLine ? 'Double-click to add a point · Click a dot to curve' :
             target?.tag === 'img' ? 'Drag edges to resize the frame · Drag corners to scale' :
             target?.isTextBox ? 'Bottom corners scale text · Sides adjust width' :
             free ? 'Drag to position freely' : 'Double-click text to edit · Shift-click to select more'}</small>
           {editing && <nav className="palette" aria-label="Editing tools">
+            <Tool label="Layers" icon={LayersIcon} selected={showLayers} click={() => setShowLayers(!showLayers)}/>
             <Tool label="Select" icon={MousePointer2} selected={!free && !placing} click={() => { place(null); setFree(false) }}/>
             <Tool label="Free move" icon={Move} selected={free} click={() => { place(null); setFree(true) }}/>
+            <Tool label="Frame" icon={Frame} selected={placing === 'frame'} disabled={!connected} click={toggleFrame}/>
             <Tool label="Add text" icon={Type} showLabel selected={placing === 'text'} disabled={!connected}
               click={() => place(placing === 'text' ? null : {kind:'text', text:'Your text'})}/>
             <Tool label="Add image" icon={ImagePlus} showLabel selected={placing === 'image'} disabled={!connected}
@@ -458,7 +497,7 @@ function Editor({session}: {session: Session}) {
             <Tool label="Draw line" icon={Slash} showLabel selected={placing === 'line'} disabled={!connected}
               click={() => place(placing === 'line' ? null : {kind:'line', angle:0, thickness:3, color:'#141513'})}/>
             <Tool label="Properties" icon={PanelRight} selected={showPanel === 'inspector'}
-              click={() => setPanel(panel === 'inspector' ? null : 'inspector')}/>
+              click={() => togglePanel('inspector')}/>
           </nav>}
           <small className="dimension">{width} × {height}</small>
         </footer>
@@ -467,7 +506,9 @@ function Editor({session}: {session: Session}) {
           <Button label="Retry" size="sm" onClick={() => navigate(route)}/></section>}
         {locked && <Handoff state={state} reopen={() => submit('reopen')}/>}
       </section>
-      {showPanel && <aside className={panel === 'history' ? 'changes' : undefined} onInput={e => setFieldDirty(!(e.target as HTMLElement).closest('form'))}
+      {showPanel && <RequestColors.Provider value={requestColors}><ThemeColors.Provider value={colors}>
+        <aside className={panel === 'history' ? 'changes' : undefined}
+        onInput={e => setFieldDirty(!(e.target as HTMLElement).closest('form'))}
         onBlur={() => setFieldDirty(false)}>
         <header>
           <h2>{panel === 'history' ? 'Changes (' + count + ')' : 'Properties'}</h2>
@@ -476,14 +517,15 @@ function Editor({session}: {session: Session}) {
         {panel === 'history' ? <History edits={edits} visit={visit}
           remove={removeEdit}
           discard={() => { if (confirm('Discard all draft changes?')) update({edits:[],redo:[]}) }}/>
-          : multi ? <MultiInspector key={targets.map(t => t.selector).join('\n')} {...{targets, commit, device, setDevice}}
+          : multi ? <MultiInspector key={targets.map(t => t.selector).join('\n')} {...{targets, commit, command, device, setDevice}}
             deselect={() => post({type:'deselect'})} remove={() => post({type:'delete'})}/>
-          : target ? <Inspector key={target.route + target.selector} {...{target, commit, scope, setScope, device, setDevice}}
+          : target ? <Inspector key={target.route + target.selector} {...{target, commit, command, scope, setScope, device, setDevice}}
             replaceImage={replaceImage} edits={draft.edits} selectParent={() => post({type:'parent'})}
-            reset={() => update({edits: draft.edits.filter(e => e.target.route !== target.route || e.target.selector !== target.selector), redo:[]})}/>
+            reset={() => update({edits:withoutEdits(draft.edits, e => e.target.route === target.route &&
+              e.target.selector === target.selector && e.change.kind !== 'wrap'), redo:[]})}/>
           : <section className="empty"><MousePointerClick size={24}/><p>Select an element on the page to edit it.</p>
             <Note label="Add page note" save={pageNote}/></section>}
-      </aside>}
+      </aside></ThemeColors.Provider></RequestColors.Provider>}
     </section>
     {notice && <button className="toast" role="status" onClick={() => setNotice('')}>{notice}<X size={14}/></button>}
   </section>

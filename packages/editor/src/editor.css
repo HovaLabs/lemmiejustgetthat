@@ -221,11 +221,6 @@ details[open] summary::after {transform:rotate(45deg)}
 .sides input {padding-inline:.4rem;text-align:center}
 .sides input[type=number] {appearance:textfield}
 .sides input::-webkit-inner-spin-button {appearance:none}
-.color {position:relative}
-.color input[type=text] {padding-left:2.6rem}
-.color input[type=color] {position:absolute;left:.5rem;bottom:.45rem;width:1.4rem;height:1.4rem;cursor:pointer;border:0;padding:0;border-radius:50%}
-.color input::-webkit-color-swatch-wrapper {padding:0}
-.color input::-webkit-color-swatch {border:1px solid var(--line);border-radius:50%}
 .studio .upload {background:var(--orchid);color:var(--ink);font-weight:500}
 .studio .upload:hover {background:color-mix(in srgb,var(--orchid) 88%,var(--ink))}
 .reset {display:grid;padding-top:var(--spacing-1)}
@@ -313,4 +308,22 @@ details[open] summary::after {transform:rotate(45deg)}
 }
 @media(max-width:47rem) and (max-height:34rem) {
   aside {position:absolute;inset:auto 0 0 0;height:60%;box-shadow:0 -.5rem 2rem -.5rem rgb(20 21 19 / .28)}
+}
+
+/* Keep both sidebars reachable when space for the canvas is limited. */
+@media(max-width:65rem) {
+  .workbench:has(.layers) aside:not(.layers) {display:none}
+}
+@media(max-width:47rem) {
+  .workbench aside.layers {width:100%;order:2}
+}
+@container (max-width:38rem) {
+  .save,.hint,.dimension,.address a {display:none}
+  .palette {grid-column:1 / -1;justify-self:center}
+  .framebar {grid-template-columns:minmax(0,1fr) auto auto}
+}
+@container (max-width:23rem) {
+  .palette .tool {min-width:1.95rem}
+  .palette {gap:0}
+  .device small,.scale span {display:none}
 }

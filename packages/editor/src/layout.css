@@ -1,0 +1,73 @@
+/* Keep the layout controls on the same scale as the Properties fields. */
+.studio .selection-actions > button:not([aria-label]) {flex-grow:1}
+.studio .selection-actions form {order:1}
+@media(max-width:24rem) {
+  .studio .selection-actions > button:not([aria-label]) {
+    padding-inline:var(--spacing-2);
+    column-gap:var(--spacing-1-5);
+  }
+}
+.studio .arrangement-tools {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:var(--spacing-1);
+}
+.studio .arrangement-tools button {width:100%;background:var(--well)}
+.studio .arrangement-tools button:hover:not(:disabled) {background:var(--lime)}
+.studio .size-limits {border-top:1px solid var(--line);padding-top:var(--spacing-2)}
+.studio .size-limits > summary {font-size:.875rem;font-weight:500}
+.studio .size-limits:not([open]) > summary::after {transform:rotate(-45deg)}
+.studio :is(.flow-options,.layout-matrix) {
+  display:grid;
+  grid-template-columns:1fr 1.2fr 1fr;
+  gap:var(--spacing-0-5);
+  background:var(--well);
+  border-radius:var(--round);
+  padding:var(--spacing-1);
+}
+.studio .flow-options {border-radius:var(--pill)}
+.studio .layout-matrix {grid-template-columns:repeat(3,1fr)}
+.studio .flow-options button,.studio .flow-wrap,.studio .layout-matrix button {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  border-radius:var(--pill);
+  height:2rem;
+  font-weight:500;
+  font-size:.8125rem;
+  gap:var(--spacing-1);
+}
+.studio .flow-wrap {background:var(--well);height:2.25rem}
+.studio .layout-controls {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);
+  gap:var(--spacing-3);
+  align-items:end;
+}
+.studio .layout-matrix button {
+  border-radius:var(--radius-inner);
+  height:1.75rem;
+  color:var(--sub);
+}
+.studio .layout-matrix button::before {
+  content:"";
+  width:.3125rem;
+  height:.3125rem;
+  background:currentColor;
+  border-radius:var(--pill);
+}
+.studio .layout-matrix button[aria-pressed=true]::before {
+  width:.875rem;
+  height:.875rem;
+  background:var(--ink);
+  border-radius:var(--radius-inner);
+}
+.studio :is(.flow-options,.layout-matrix) button:hover {background:var(--paper)}
+.studio .flow-wrap:hover {background:var(--lilac)}
+.studio :is(.flow-options,.layout-matrix) button[aria-pressed=true],
+.studio .flow-wrap[aria-pressed=true] {background:var(--lime);color:var(--ink)}
+@media (forced-colors:active) {
+  .studio :is(.flow-options,.layout-matrix) button[aria-pressed=true],
+  .studio .flow-wrap[aria-pressed=true] {outline:2px solid Highlight}
+  .studio .layout-matrix button::before {border:2px solid ButtonText}
+}

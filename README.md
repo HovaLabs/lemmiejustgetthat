@@ -1,8 +1,5 @@
 <h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="brand/lemmie-just-get-that-dark.svg">
-    <img src="brand/lemmie-just-get-that.svg" alt="Lemmie Just Get That" width="340">
-  </picture>
+  <img src="docs/images/readme-logo.svg" alt="Lemmie Just Get That" width="380">
 </h1>
 
 <p align="center"><strong>You edit the page. Your agent edits the code.</strong></p>
@@ -16,11 +13,12 @@
 
 **Lemmie Just Get That** is a local visual editor for new and existing websites. Move a button, rewrite a headline or resize an image right in your browser. Click **Apply to AI** and your coding agent updates the original components and checks the layout across screen sizes.
 
-![A user resizes a computer image, changes “website” to “canvas,” checks the mobile layout, draws a curved underline and clicks Apply to AI.](docs/images/editor-demo.gif)
+![Editor walkthrough showing image and text edits, a theme color token, a curved underline, named layers, Auto layout, mobile preview, notes and Apply to AI.](docs/images/editor-demo.gif)
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#try-the-demo">Try the demo</a> ·
+  <a href="#follow-along-with-the-gif">Follow the GIF</a> ·
   <a href="#editing-tools">Editing tools</a> ·
   <a href="#compatibility">Compatibility</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -70,11 +68,21 @@ From the editor checkout, run the [sample website](examples/website) locally.
 npm run demo
 ```
 
-Open the **Editor** URL, including everything after `#`. The **App** URL shows the original website. Double-click the blue word “website,” type “canvas,” then drag a corner of the computer image. Choose **Mobile** to see how the page wraps.
+Open the **Editor** URL, including everything after `#`. The **App** URL shows the original website.
 
 A demo launched from a terminal can save edits without an agent connected. To try the full handoff, ask your agent to open `examples/website` with the visual-edit skill. You can also try the [dog grooming page](examples/dog-landing-page) with `npm run visual-edit -- start --cwd examples/dog-landing-page`.
 
 Stop the main demo with `npm run visual-edit -- stop --cwd examples/website`.
+
+### Follow along with the GIF
+
+1. **Edit the headline.** Drag a corner of the computer image to resize it. Double-click the blue word “website,” type “canvas,” and press Enter.
+2. **Pick a color token.** Open the swatch beside **Text color** in Properties. Choose **Orange** to link the text to the site's `--orange` CSS variable. If the theme changes that token, the text follows. For a one-off color, use the custom picker or enter a CSS value.
+3. **Select the FAQ rows.** Open **Layers** and search for `Details`. Under **Faq**, click the first **Details** layer and Shift-click the other two. Each contains a question and its answer.
+4. **Create an Auto layout.** Click **Auto layout** or press **Shift+A** on the canvas. The three rows keep their widths inside a new column. You can also choose **Row** or **Grid** in Properties.
+5. **Name the frame.** In **Layers**, double-click **Frame**, type `FAQ list` and press Enter. Search for that name to find the whole list again. Names and locks stay in the current editor tab and leave the page's HTML unchanged.
+6. **Adjust spacing and order.** Drag a pink handle between rows to change the gap, or drag one at the edge to adjust padding. Click a question and press **↑** or **↓** to move it with its answer. Use **←** or **→** in a horizontal row.
+7. **Check the result.** Switch to **Mobile** and choose **Preview** to open an answer. Return to **Edit** to pin a note, review **Changes** and click **Apply to AI** when ready.
 
 ## Editing tools
 
@@ -86,8 +94,15 @@ Stop the main demo with `npm run visual-edit -- stop --cwd examples/website`.
 | Draw a line | Choose **Draw line** and drag across the page. Hold Shift to snap to 45° increments. Drag either endpoint to adjust the line, or set its length, thickness, color and opacity in **Properties**. |
 | Shape a curve | Double-click anywhere on a line or curve to add a point. Drag a round dot to move it. Click any dot to reveal its square curve handles. Drag a handle to bend the line, or hold Option or Alt to adjust one side independently. |
 | Resize text | Drag either bottom corner to scale the type. Drag the left or right handle to change the box width and rewrap the text at the same font size. |
-| Select multiple elements | **Shift-click** to add or remove items. Drag, nudge, change shared properties or delete the selection together. **Undo** reverses the whole action. Press **Esc** to clear the selection. |
-| Move and layer elements | Drag to reorder. Hold Alt or Option to move freely. Right-click for **Send to front** or **Send to back**. |
+| Select multiple elements | Drag on empty space to enclose elements or **Shift-click** to toggle them individually. Drag, nudge, change shared properties or delete the selection together. **Undo** reverses the whole action. Press **Esc** to clear the selection. |
+| Measure and position | Hold **Option** or **Alt** and hover to see distances. Drag to reorder, or choose **Free move** for precise placement. Pink guides show alignment and equal spacing. Hold **Ctrl** to bypass snapping. |
+| Arrange a selection | Select two or more elements to align edges or centers in **Properties**. Select at least three to distribute them horizontally or vertically. |
+| Duplicate | Press **⌘D** or **Ctrl+D**, choose **Duplicate** in the context menu, or hold **Option** or **Alt** while dragging a copy into place. |
+| Organize layers | Open **Layers** in the bottom toolbar to search, select, reorder, hide or lock elements. Drop a layer on a container to move it inside. Double-click a name to rename it. Names and locks stay in the editor tab. Right-click on the canvas to change stacking order. |
+| Group elements | Press **⌘G** or **Ctrl+G** to move a selection as one unit. Add **Shift** to ungroup. Use **Layers** to select an individual child. |
+| Make a frame | Press **F** and drag a rectangle, or click to place the default frame. Add elements to the frame on the canvas or move them inside via **Layers**. |
+| Create a responsive layout | Press **Shift+A** to wrap the selection or turn a container into an Auto layout. Choose **Row**, **Column** or **Grid**, set alignment and wrapping, and drag the pink handles for padding and gaps. Open **Sizing & constraints** to set fixed, hug or fill sizing and minimum or maximum dimensions. |
+| Pick a color | Open the swatch beside text, background, border or line color. Choose a theme color to follow the site's CSS variable, or pick a custom color, enter a CSS value and adjust opacity. |
 | Replace an image | Right-click the image and choose **Replace image**, or use the same button in **Properties**. |
 | Delete an element | Select it and press **Delete** or **Backspace**. Use **Undo** to bring it back. |
 | Resize a photo | Drag a corner to scale the frame or an edge to change one dimension. The image keeps its proportions. Adjust **Crop X** and **Crop Y** or choose **Contain**. |
@@ -100,7 +115,9 @@ The preview follows your browser width. **Tablet** starts at 768px and **Desktop
 <details>
 <summary>Keyboard shortcuts and upload limits</summary>
 
-- Use the arrow keys to nudge a selection. Hold Shift for larger steps.
+- In Auto layout, use **← / →** in a row or **↑ / ↓** in a column to move selected items one place. Clicking text inside an item works too. For example, moving an FAQ question also moves its answer. Grids follow their auto-flow direction. Perpendicular arrows nudge by 1 px. Use **Free move** to nudge in any direction or hold **Shift** for 10 px steps.
+- In Layers, use the arrow keys to navigate, Space to select, F2 to rename and Alt+Up or Alt+Down to reorder siblings.
+- Drag a padding handle with Option or Alt to adjust opposite sides together or with Shift to adjust all sides. Shift-drag a gap to change both axes.
 - While placing an item, press Enter to center it or Escape to cancel. While editing text, press Enter to finish or Shift+Enter for a new line.
 - New text boxes, images and lines move freely. Use **Properties** to style or remove them.
 - Shift-drag an image corner to change both frame dimensions independently. **Add image** and **Replace image** accept PNG, JPEG, GIF, WebP and AVIF files up to 5 MB each.

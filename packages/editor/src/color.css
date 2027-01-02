@@ -1,0 +1,107 @@
+.studio .paint-field {position:relative;display:grid;grid-template-columns:minmax(0,1fr)}
+.studio .paint-field input[type=text] {padding-right:4.75rem}
+.studio .paint-trigger {
+  position:absolute;
+  bottom:0;
+  right:0;
+  padding:0 40px 0 var(--spacing-2);
+  height:2.3rem;
+  border-radius:var(--round);
+  display:flex;
+  align-items:center;
+}
+.studio .paint-trigger:hover {background:var(--lilac)}
+.studio .paint-trigger svg {position:absolute;right:16px}
+.paint-swatch {
+  width:1.35rem;
+  height:1.35rem;
+  flex:none;
+  border-radius:var(--radius-full);
+  overflow:hidden;
+  display:block;
+  background:repeating-conic-gradient(var(--color-background-surface) 0 25%,color-mix(in srgb,var(--color-text-primary) 21%,white) 25% 50%) 0/ .6rem .6rem;
+  outline:1px solid color-mix(in srgb,var(--color-text-primary) 14%,transparent);
+  outline-offset:-1px;
+}
+.paint-swatch > i {display:block;width:100%;height:100%}
+.paint-menu {
+  display:flex;
+  flex-direction:column;
+  gap:var(--spacing-2);
+  padding:var(--spacing-3);
+  color:var(--color-text-primary);
+  max-height:min(33rem,calc(100dvh - 3rem));
+  overflow:auto;
+  overscroll-behavior:contain;
+  font:450 .875rem/1.4 var(--font-family-body);
+}
+.paint-menu strong {font-size:1rem;font-weight:600;letter-spacing:-.015em}
+.paint-menu :is(input,button:not(.astryx-button)) {color:inherit;font:inherit}
+.paint-menu button:not(.astryx-button) {cursor:pointer;border:none;background:none}
+.paint-menu :is(button,input):focus-visible {outline:2px solid currentColor;outline-offset:-2px}
+.paint-menu input:not([type=color]) {
+  width:100%;
+  min-width:0;
+  height:2.25rem;
+  border:none;
+  color:var(--color-text-primary);
+  background:var(--color-background-muted);
+  border-radius:var(--radius-element);
+  padding:var(--spacing-2) var(--spacing-3);
+}
+.paint-menu input[aria-invalid=true] {box-shadow:inset 0 0 0 1px var(--color-text-destructive)}
+.paint-menu .paint-search,.paint-menu .paint-opacity {position:relative;display:flex;align-items:center;flex-direction:row}
+.paint-search svg,.paint-opacity b {position:absolute;pointer-events:none;color:var(--color-text-secondary)}
+.paint-search svg {left:var(--spacing-3)}
+.paint-search input[type=search] {padding-left:var(--spacing-8)}
+.paint-options {
+  overflow:auto;
+  min-height:2.75rem;
+  max-height:15rem;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+}
+.paint-menu .paint-option {
+  display:flex;
+  width:100%;
+  gap:var(--spacing-2);
+  padding:var(--spacing-2);
+  border-radius:var(--radius-element);
+  min-height:2.5rem;
+  align-items:center;
+  text-align:left;
+}
+.paint-option b,.paint-option small {white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.paint-option b {font-weight:500;flex:1;min-width:0}
+.paint-option small {color:var(--color-text-secondary);max-width:45%;font-size:.775rem}
+.paint-option svg {flex:none}
+.paint-menu .paint-option:hover,.paint-menu .paint-option[aria-pressed=true] {background:var(--color-background-muted)}
+.paint-options p {color:var(--color-text-secondary);margin:var(--spacing-2)}
+.paint-menu form.paint-custom {
+  display:grid;
+  text-align:left;
+  gap:var(--spacing-2);
+  border-top:1px solid var(--color-background-muted);
+  padding-top:var(--spacing-3);
+}
+.paint-values {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) 4.5rem;
+  gap:var(--spacing-2);
+}
+.paint-menu .paint-native {position:relative;display:grid;cursor:pointer;place-items:center}
+.paint-native .paint-swatch,.paint-native input[type=color] {
+  width:2.25rem;
+  height:2.25rem;
+  border-radius:var(--radius-element);
+}
+.paint-menu .paint-native input[type=color] {cursor:pointer;inset:0;opacity:0;position:absolute}
+.paint-native:focus-within {outline:2px solid currentColor;outline-offset:2px;border-radius:var(--radius-element)}
+.paint-native svg {position:absolute;background:var(--color-background-surface);padding:.1rem;border-radius:var(--radius-full);box-sizing:content-box}
+.paint-opacity input[type=number] {padding-right:var(--spacing-5);appearance:textfield}
+.paint-opacity input::-webkit-inner-spin-button {appearance:none}
+.paint-opacity b {right:var(--spacing-2);font-weight:450}
+@media (forced-colors:active) {
+  .paint-swatch {forced-color-adjust:none}
+  .paint-menu .paint-option[aria-pressed=true] {outline:2px solid Highlight}
+}

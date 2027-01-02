@@ -61,7 +61,7 @@ export function overlay() {
     <div id="ghost" hidden><div id="sample"></div></div>
     <div id="box" hidden>
       <div id="members"></div>
-      <div id="label" data-handle="move" title="Move · Hold Alt for free movement"></div>
+      <div id="label" data-handle="move" title="Move · Hold Alt to duplicate"></div>
       <div id="points"></div>
       ${['nw','ne','se','sw'].map(dir => `<div class="handle ${dir}" data-handle="${dir}" title="Resize · Shift unlocks aspect ratio"></div>`).join('')}
       ${['w','e','n','s'].map(dir => `<div class="handle edge ${dir}" data-handle="${dir}" title="Resize frame ${dir === 'w' || dir === 'e' ? 'width' : 'height'}"></div>`).join('')}
@@ -174,7 +174,7 @@ export function overlay() {
     focusPoint(index = -1) { activePoint = index },
     sample(content: InsertContent | null) {
       ghost.hidden = true
-      drawing.hidden = content?.kind !== 'line'
+      drawing.hidden = content?.kind !== 'line' && content?.kind !== 'frame'
       stroke.hidden = true
       if (content?.kind === 'line') {
         stroke.style.backgroundColor = content.color
@@ -223,7 +223,7 @@ export function overlay() {
       previous = selected
       if (box.hasAttribute('data-multi') !== multi) {
         box.toggleAttribute('data-multi', multi)
-        label.title = multi ? 'Move selection' : 'Move · Hold Alt for free movement'
+        label.title = multi ? 'Move selection' : 'Move · Hold Alt to duplicate'
         if (!multi) members.replaceChildren()
       }
       if (selected?.isConnected) {
@@ -248,8 +248,10 @@ export function overlay() {
         place(box, rect)
         const width = Math.round(rect.width)
         const height = Math.round(rect.height)
+        const name = selected.hasAttribute('data-visual-group') ? 'Group' :
+          selected.hasAttribute('data-visual-frame') ? 'Frame' : selected.localName
         const text = multi ? `⠿ ${selection.length} selected` : frame?.shape ? `⠿ Line  ${frame.points.length} points` :
-          frame ? `⠿ Line  ${Math.round(frame.width)} px` : `⠿ ${selected.localName}  ${width} × ${height}`
+          frame ? `⠿ Line  ${Math.round(frame.width)} px` : `⠿ ${name}  ${width} × ${height}`
         if (label.textContent !== text) label.textContent = text
         label.style.left = Math.max(-rect.left, Math.min(7, innerWidth - 126 - rect.left)) + 'px'
         const y = rect.top > 30 ? rect.top - 29 : rect.bottom + 30 < innerHeight ? rect.bottom + 6 : 8

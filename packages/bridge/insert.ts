@@ -3,8 +3,13 @@ import { createStroke, lineTransform, segment, type Point } from './line'
 import { inspect } from './target'
 
 const layers = new WeakSet<Element>()
+const strokes = new WeakSet<Element>()
+export function markLayer(node: Element, line = false) {
+  layers.add(node)
+  if (line) strokes.add(node)
+}
 export const isLayer = (node: Element) => layers.has(node)
-export const isLine = (node: Element) => isLayer(node) && node.localName === 'span'
+export const isLine = (node: Element) => strokes.has(node)
 
 // Anchor the new layer to a real layout region. Don't insert children into
 // controls, headings, pictures, or other temporary additions.
@@ -34,13 +39,23 @@ export function placement(content: InsertContent, clientX: number, clientY: numb
   const width = Math.min(w, innerWidth * .8, photo
     ? Math.min(320, content.width, Math.min(h, innerHeight * .55) * content.width / content.height)
     : 240)
-  const height = photo ? width * content.height / content.width : 30
+  const height = photo ? width * content.height / content.width : content.kind === 'frame' ? content.height : 30
   const x = Math.max(0, Math.min(clientX - left - (photo ? width / 2 : 8), w - width, innerWidth - left - width))
   const y = Math.max(0, Math.min(clientY - top - height / 2, h - height, innerHeight - top - height))
   return {
     container, x: x / w, y: y / h,
     box: {x: left + x, y: top + y, width, height}
   }
+}
+
+export function insertFrame(start: Point, end: Point) {
+  const {container,left,top,w,h} = regionAt(start.x, start.y, end)
+  const click = Math.hypot(end.x-start.x,end.y-start.y) < 4
+  const width = Math.min(w, click ? 240 : Math.max(16, Math.abs(end.x-start.x)))
+  const height = click ? 160 : Math.max(16, Math.abs(end.y-start.y))
+  const x = Math.max(0,Math.min(w-width, Math.min(start.x,end.x)-left-(click ? width/2 : 0)))
+  const y = Math.max(0,Math.min(h, Math.min(start.y,end.y)-top-(click ? height/2 : 0)))
+  return insertEdit({kind:'frame',height}, {container,x:x/w,y:y/h,box:{x:left+x,y:top+y,width,height}})
 }
 
 export function insertLine(content: Extract<InsertContent, {kind:'line'}>, start: Point, end: Point) {
@@ -64,7 +79,7 @@ export function insertEdit(content: InsertContent, point: ReturnType<typeof plac
   return {
     id, scope: 'instance', device: 'adaptive', viewport: {width: innerWidth, height: innerHeight},
     target: {
-      selector: '#visual-edit-' + id, tag: copy ? 'p' : content.kind === 'line' ? 'span' : 'img', route: container.route, box,
+      selector: '#visual-edit-' + id, tag: copy ? 'p' : content.kind === 'line' ? 'span' : content.kind === 'frame' ? 'div' : 'img', route: container.route, box,
       text: copy ? content.text : '', canEditText: copy, attributes: {}, parent: container.selector,
       styles: {position: 'absolute', width: width + 'px'}
     },
@@ -73,8 +88,8 @@ export function insertEdit(content: InsertContent, point: ReturnType<typeof plac
 }
 
 export function createLayer(id: string, {content, container, x, y, scroll, width}: Insertion, viewportHeight: number) {
-  const node = content.kind === 'image' ? new Image() : document.createElement(content.kind === 'line' ? 'span' : 'p')
-  layers.add(node)
+  const node = content.kind === 'image' ? new Image() : document.createElement(content.kind === 'line' ? 'span' : content.kind === 'frame' ? 'div' : 'p')
+  markLayer(node, content.kind === 'line')
   node.id = 'visual-edit-' + id
   // A blank or short document can have a zero-height body. A percentage of
   // that body would place every new layer at its top.
@@ -87,7 +102,11 @@ export function createLayer(id: string, {content, container, x, y, scroll, width
     'max-width:100%!important;width:' + width + 'px!important;' +
     'top:calc(' + top + ' + ' + (scroll?.top ?? 0) + 'px)!important;' +
     'left:calc(clamp(0px,' + x * 100 + '%,100% - ' + width + 'px) + ' + (scroll?.left ?? 0) + 'px)!important;'
-  if (content.kind === 'line') {
+  if (content.kind === 'frame') {
+    node.setAttribute('data-visual-frame','')
+    node.style.cssText += 'height:' + content.height + 'px!important;display:flex!important;flex-direction:column!important;' +
+      'gap:16px!important;padding:16px!important;background:white!important;border:1px solid #dedfe3!important;'
+  } else if (content.kind === 'line') {
     node.setAttribute('aria-hidden', 'true')
     node.style.setProperty('left', 'calc(' + x * 100 + '% + ' + (scroll?.left ?? 0) + 'px)', 'important')
     node.style.setProperty('max-width', 'none', 'important')

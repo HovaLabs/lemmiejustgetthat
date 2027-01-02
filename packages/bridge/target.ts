@@ -1,5 +1,6 @@
 import type { Target } from '../protocol'
 import { pathLength } from './line'
+import { isLine } from './insert'
 
 export function route() {
   return location.pathname + location.search + location.hash
@@ -60,6 +61,8 @@ const styleKeys = [
   'row-gap', 'column-gap', 'margin', 'padding', 'border', 'border-width', 'border-color',
   'border-style', 'border-radius', 'object-fit', 'object-position', 'box-shadow', 'translate',
   'transform', 'max-width', 'min-width', 'max-height', 'min-height', 'box-sizing', 'flex', 'order', 'grid-area', 'align-self',
+  'flex-direction', 'flex-wrap', 'justify-content', 'align-items', 'align-content', 'justify-items',
+  'grid-template-columns', 'grid-template-rows', 'flex-grow', 'flex-shrink', 'flex-basis',
   ...['margin', 'padding'].flatMap(key => ['top','right','bottom','left'].map(side => key + '-' + side))
 ]
 const layoutKeys = [
@@ -84,7 +87,7 @@ function describe(node: Element) {
 }
 
 // Best-effort developer hints. Avoid serializing props, state, or framework objects.
-function sourceHint(node: Element) {
+export function sourceHint(node: Element) {
   const hints = new Set<string>()
   for (let cursor: Element | null = node; cursor; cursor = cursor.parentElement) {
     for (const name of ['data-source', 'data-file', 'data-component', 'data-v-inspector', 'data-astro-source-file']) {
@@ -115,12 +118,19 @@ export function inspect(node: Element): Target {
   const { x, y, width, height } = node.getBoundingClientRect()
   const parent = node.parentElement
   const text = textNode(node)
+  const sizing = node.computedStyleMap?.()
   const neighbors = [node.previousElementSibling, node.nextElementSibling].filter((item): item is Element => !!item)
   return {
     selector: selector(node), tag: node.localName, route: route(),
     text: text ? text.data : ((node as HTMLElement).innerText || '').trim().slice(0, 180),
     canEditText: !!text,
     isTextBox: isTextBox(node),
+    structure: node.hasAttribute('data-visual-group') ? 'group' : node.hasAttribute('data-visual-frame') ? 'frame' : undefined,
+    isLine: isLine(node) || undefined,
+    sizing: node instanceof HTMLElement ? {
+      width:sizing?.get('width')?.toString() ?? node.style.width,
+      height:sizing?.get('height')?.toString() ?? node.style.height
+    } : undefined,
     pathLength: pathLength(node),
     attributes: describe(node),
     box: { x, y, width, height },
