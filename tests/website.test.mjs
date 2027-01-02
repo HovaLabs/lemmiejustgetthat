@@ -19,9 +19,11 @@ test('editor loads the Lemmie wordmark and favicon and keeps its toolbar within 
   })
   assert.match(faviconType, /^image\/svg\+xml/)
 
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  const undoAll = toolbar.getByRole('button', {name:'Undo all changes', exact:true})
+  for (const width of [320, 390, 433, 768, 1024, 1153, 1440]) {
     await page.setViewportSize({width, height:900})
     await expect(logo).toBeVisible()
+    await expect(undoAll).toBeInViewport()
     if (width === 320) await expect.poll(logoRatio).toBe(1)
     assert.ok(await toolbar.evaluate(el => el.scrollWidth <= innerWidth), `toolbar overflows at ${width}px`)
   }

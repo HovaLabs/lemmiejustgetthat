@@ -86,13 +86,14 @@ Stop the main demo with `npm run visual-edit -- stop --cwd examples/website`.
 | Draw a line | Choose **Draw line** and drag across the page. Hold Shift to snap to 45° increments. Drag either endpoint to adjust the line, or set its length, thickness, color and opacity in **Properties**. |
 | Shape a curve | Double-click anywhere on a line or curve to add a point. Drag a round dot to move it. Click any dot to reveal its square curve handles. Drag a handle to bend the line, or hold Option or Alt to adjust one side independently. |
 | Resize text | Drag either bottom corner to scale the type. Drag the left or right handle to change the box width and rewrap the text at the same font size. |
+| Select multiple elements | **Shift-click** to add or remove items. Drag, nudge, change shared properties or delete the selection together. **Undo** reverses the whole action. Press **Esc** to clear the selection. |
 | Move and layer elements | Drag to reorder. Hold Alt or Option to move freely. Right-click for **Send to front** or **Send to back**. |
 | Replace an image | Right-click the image and choose **Replace image**, or use the same button in **Properties**. |
 | Delete an element | Select it and press **Delete** or **Backspace**. Use **Undo** to bring it back. |
 | Resize a photo | Drag a corner to scale the frame or an edge to change one dimension. The image keeps its proportions. Adjust **Crop X** and **Crop Y** or choose **Contain**. |
 | Refine the design | Use **Properties** for typography, colors, borders, shadows, spacing and layout. Choose **Add note** to pin an instruction to a specific element. |
 | Limit a change | Start with **This instance**, or request matching elements on the page or across the app. Choose **Mobile only**, **Tablet only** or **Desktop only** for a device-specific edit. |
-| Review a draft | Undo, redo, or open **Changes** to revisit or remove an edit. Saved drafts survive a refresh. |
+| Review a draft | Open **Changes** to revisit an edit. **Undo all changes** restores the original page. Click **Redo** once to bring the whole draft back, even after a refresh. |
 
 The preview follows your browser width. **Tablet** starts at 768px and **Desktop** at 1024px. A preset or custom width stays selected until you resize the window horizontally. Opening Properties or changing the window height keeps your chosen width.
 

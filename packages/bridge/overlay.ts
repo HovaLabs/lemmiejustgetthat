@@ -14,14 +14,16 @@ export function overlay() {
     <style>
       * { box-sizing:border-box; --accent:#5755eb; font:600 11px/1.4 system-ui, sans-serif }
       [hidden] { display:none!important }
-      #box, #hover, #line, #ghost, .pin { position:fixed; pointer-events:none; user-select:none }
+      #box, #hover, #line, #ghost, .pin, .member { position:fixed; pointer-events:none; user-select:none }
       #ghost { outline:2px dashed var(--accent); background:#fff; opacity:.8 }
       #drawing { position:fixed; inset:0; pointer-events:auto; touch-action:none; cursor:crosshair; overflow:hidden }
       #stroke { position:absolute; pointer-events:none; border-radius:999px }
       #sample { height:100%; color:var(--accent); background-size:contain; background-repeat:no-repeat; font:500 20px/30px system-ui; overflow:hidden; white-space:nowrap }
       #box { outline:2px solid var(--accent) }
+      #box[data-multi] { outline:1px dashed var(--accent); outline-offset:4px }
+      .member { outline:1.5px solid var(--accent) }
       #box[data-line] { outline:none }
-      #box[data-line] > .handle, #box:not([data-line]) #points { display:none }
+      #box:is([data-line],[data-multi]) > .handle, #box:not([data-line]) #points { display:none }
       #points .handle { cursor:move; z-index:2 }
       #points .active::after { background:var(--accent); border:1px solid white }
       #points .control { cursor:crosshair; z-index:1 }
@@ -58,6 +60,7 @@ export function overlay() {
     <div id="hover" hidden></div>
     <div id="ghost" hidden><div id="sample"></div></div>
     <div id="box" hidden>
+      <div id="members"></div>
       <div id="label" data-handle="move" title="Move · Hold Alt for free movement"></div>
       <div id="points"></div>
       ${['nw','ne','se','sw'].map(dir => `<div class="handle ${dir}" data-handle="${dir}" title="Resize · Shift unlocks aspect ratio"></div>`).join('')}
@@ -68,6 +71,7 @@ export function overlay() {
     <div id="drawing" hidden><div id="stroke" hidden></div></div>`
   document.documentElement.append(host)
   const box = root.querySelector<HTMLElement>('#box')!
+  const members = root.querySelector<HTMLElement>('#members')!
   const hover = root.querySelector<HTMLElement>('#hover')!
   const ghost = root.querySelector<HTMLElement>('#ghost')!
   const sample = root.querySelector<HTMLElement>('#sample')!
@@ -91,6 +95,34 @@ export function overlay() {
       el.dataset.rect = style
     }
     if (el.hidden) el.hidden = false
+  }
+
+  function drawMembers(selection: readonly Element[]) {
+    // A curve can extend outside the original straight line's CSS frame.
+    const rects = selection.map(node => {
+      const path = isLine(node) && node.shadowRoot?.querySelector('[data-line-path]')
+      if (!path) return node.getBoundingClientRect()
+      const rect = path.getBoundingClientRect()
+      const thickness = parseFloat(getComputedStyle(node).height)
+      return new DOMRect(rect.left - thickness / 2, rect.top - thickness / 2,
+        rect.width + thickness, rect.height + thickness)
+    })
+    while (members.childElementCount > rects.length) members.lastElementChild!.remove()
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity
+    rects.forEach((rect, index) => {
+      let outline = members.children[index] as HTMLElement
+      if (!outline) {
+        outline = document.createElement('div')
+        outline.className = 'member'
+        members.append(outline)
+      }
+      place(outline, rect)
+      left = Math.min(left, rect.left)
+      top = Math.min(top, rect.top)
+      right = Math.max(right, rect.right)
+      bottom = Math.max(bottom, rect.bottom)
+    })
+    return new DOMRect(left, top, right - left, bottom - top)
   }
 
   function drawPoints(frame: ReturnType<typeof lineFrame>, rect: DOMRect) {
@@ -184,22 +216,29 @@ export function overlay() {
         notes.set(pin, node)
       }
     },
-    draw(selected: Element | null, hovered: Element | null) {
-      if (selected !== previous) activePoint = -1
+    draw(selection: readonly Element[], hovered: Element | null) {
+      const selected = selection.at(-1) ?? null
+      const multi = selection.length > 1 && !!selected?.isConnected
+      if (selected !== previous || multi) activePoint = -1
       previous = selected
+      if (box.hasAttribute('data-multi') !== multi) {
+        box.toggleAttribute('data-multi', multi)
+        label.title = multi ? 'Move selection' : 'Move · Hold Alt for free movement'
+        if (!multi) members.replaceChildren()
+      }
       if (selected?.isConnected) {
-        const rect = selected.getBoundingClientRect()
-        const textBox = isTextBox(selected)
-        const frame = isLine(selected) ? lineFrame(selected) : null
+        const rect = multi ? drawMembers(selection) : selected.getBoundingClientRect()
+        const textBox = !multi && isTextBox(selected)
+        const frame = !multi && isLine(selected) ? lineFrame(selected) : null
         box.toggleAttribute('data-line', !!frame)
         if (frame) drawPoints(frame, rect)
-        box.toggleAttribute('data-image', selected instanceof HTMLImageElement)
+        box.toggleAttribute('data-image', !multi && selected instanceof HTMLImageElement)
         if (box.hasAttribute('data-text') !== textBox) {
           box.toggleAttribute('data-text', textBox)
           for (const grip of bottom) grip.title = textBox ? 'Scale text' : 'Resize · Shift unlocks aspect ratio'
           for (const grip of sides) grip.title = textBox ? 'Resize text width' : 'Resize frame width'
         }
-        if (selected instanceof HTMLImageElement || textBox) {
+        if ((!multi && selected instanceof HTMLImageElement) || textBox) {
           // Keep the grips inside the iframe on edge-aligned selections.
           box.classList.toggle('inset-left', rect.left < 8)
           box.classList.toggle('inset-right', rect.right > innerWidth - 8)
@@ -209,13 +248,14 @@ export function overlay() {
         place(box, rect)
         const width = Math.round(rect.width)
         const height = Math.round(rect.height)
-        const text = frame?.shape ? `⠿ Line  ${frame.points.length} points` :
+        const text = multi ? `⠿ ${selection.length} selected` : frame?.shape ? `⠿ Line  ${frame.points.length} points` :
           frame ? `⠿ Line  ${Math.round(frame.width)} px` : `⠿ ${selected.localName}  ${width} × ${height}`
         if (label.textContent !== text) label.textContent = text
         label.style.left = Math.max(-rect.left, Math.min(7, innerWidth - 126 - rect.left)) + 'px'
-        label.style.top = rect.top > 30 ? '-29px' : rect.bottom + 30 < innerHeight ? rect.height + 6 + 'px' : 8 - rect.top + 'px'
+        const y = rect.top > 30 ? rect.top - 29 : rect.bottom + 30 < innerHeight ? rect.bottom + 6 : 8
+        label.style.top = (multi ? Math.max(8, Math.min(y, innerHeight - 32)) : y) - rect.top + 'px'
       } else box.hidden = true
-      if (hovered && hovered !== selected && hovered.isConnected && !isLine(hovered)) place(hover, hovered.getBoundingClientRect())
+      if (hovered && !selection.includes(hovered) && hovered.isConnected && !isLine(hovered)) place(hover, hovered.getBoundingClientRect())
       else hover.hidden = true
       for (const [pin, node] of notes) {
         const rect = node.getBoundingClientRect()

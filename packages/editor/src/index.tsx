@@ -7,16 +7,16 @@ import {IconButton} from '@astryxdesign/core/IconButton'
 import {HStack, VStack} from '@astryxdesign/core/Layout'
 import {
   ArrowUpRight, BringToFront, CheckCheck, Eye, History as HistoryIcon, ImagePlus, ImageUp, SendToBack, Type,
-  LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
+  ListRestart, LoaderCircle, Monitor, MousePointer2, MousePointerClick, Move, PanelRight, Redo2, RotateCw,
   Slash, Smartphone, Sparkles, Tablet, Undo2, X, type LucideIcon,
 } from 'lucide-react'
-import type {Change, Edit, FromBridge, InsertContent, Scope, Target, ToBridge} from '../../protocol'
+import type {Change, Device, Edit, FromBridge, InsertContent, Scope, Target, ToBridge} from '../../protocol'
 import {breakpoint} from '../../resize'
 import {isDeleteShortcut} from '../../shortcuts'
 import type {Session, Status, Update} from '../../session'
 import brandIcon from '../../../brand/lemmie.svg'
 import brandLogo from '../../../brand/lemmie-just-get-that.svg'
-import {Field, History, Inspector, Note} from './Inspector'
+import {Field, History, Inspector, MultiInspector, Note} from './Inspector'
 import {imageTypes, readImage} from './images'
 import {request, useSession} from './session'
 import {lemmieTheme} from './themes/lemmie/lemmie'
@@ -28,6 +28,7 @@ const devices = {
 }
 const minWidth = 240
 const maxWidth = 3840
+type DraftAction = 'apply' | 'undoAll'
 const browserWidth = () => Math.max(minWidth, Math.min(maxWidth, window.innerWidth))
 const sitePath = (url: string) => {
   const {pathname, search, hash} = new URL(url)
@@ -60,6 +61,13 @@ function Handoff({state, reopen}: {state: Update, reopen: () => void}) {
   </section>
 }
 
+function groupSize(stack: Edit[]) {
+  const group = stack.at(-1)?.group
+  let size = 1
+  while (group && stack.at(-size - 1)?.group === group) size++
+  return size
+}
+
 function Editor({session}: {session: Session}) {
   const [notice, setNotice] = useState('')
   const notify = useCallback((message: string) => setNotice(message), [])
@@ -76,17 +84,19 @@ function Editor({session}: {session: Session}) {
   const fileRequest = useRef(0)
   const newlyPlaced = useRef('')
   const [panel, setPanel] = useState<'history' | 'inspector' | null>(null)
-  const [target, setTarget] = useState<Target | null>(null)
+  const [targets, setTargets] = useState<Target[]>([])
+  const target = targets.at(-1)
+  const multi = targets.length > 1
   const [scope, setScope] = useState<Scope>('instance')
   const [deviceOnly, setDeviceOnly] = useState(false)
   const activeDevice = breakpoint(width)
-  const device = deviceOnly ? activeDevice : 'adaptive'
+  const device: Device = deviceOnly ? activeDevice : 'adaptive'
   const [route, setRoute] = useState(sitePath(session.previewUrl))
   const [connected, setConnected] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const [typing, setTyping] = useState(false)
   const [fieldDirty, setFieldDirty] = useState(false)
-  const flush = useRef<number | null>(null)
+  const flush = useRef<{timer: number; action: DraftAction} | null>(null)
   const [src, setSrc] = useState(session.previewUrl)
   const pendingFocus = useRef<Target | null>(null)
   const origin = new URL(session.previewUrl).origin
@@ -101,10 +111,18 @@ function Editor({session}: {session: Session}) {
     setWidth(w)
     setFull(false)
   }
-  function add(action: Edit) {
+  function setDevice(value: Device) {
+    setDeviceOnly(value !== 'adaptive')
+    if (value !== 'adaptive' && activeDevice !== value) chooseWidth(devices[value].width)
+  }
+  function add(...actions: Edit[]) {
     const edits = latest.current.edits
-    if (edits.some(edit => edit.id === action.id)) return
-    update({edits: [...edits, action], redo: []})
+    if (!actions.length || actions.some(action => edits.some(edit => edit.id === action.id))) return
+    if (actions.length > 1) {
+      const group = crypto.randomUUID()
+      actions = actions.map(edit => ({...edit, group}))
+    }
+    update({edits: [...edits, ...actions], redo: []})
   }
   function place(content: InsertContent | null) {
     fileRequest.current++
@@ -138,7 +156,7 @@ function Editor({session}: {session: Session}) {
       e.target.route !== insertion.target.route || e.target.selector !== insertion.target.selector)), redo: []})
   }
   function commit(change: Change) {
-    if (target) add({id: crypto.randomUUID(), target, viewport: {width, height}, scope, device, change})
+    add(...targets.map(target => ({id: crypto.randomUUID(), target, viewport: {width, height}, scope, device, change})))
   }
   function pageNote(text: string) {
     add({
@@ -151,29 +169,38 @@ function Editor({session}: {session: Session}) {
   }
   const retry = state.status === 'pending' && state.direct && !busy
   const activity = progress[state.status]
-  function apply() {
-    if (placing) place(null)
-    if (retry) return void submit('retry')
+  function finishAction(action: DraftAction) {
+    const {edits, redo} = latest.current
+    if (!edits.length) return
+    if (action === 'apply') return void submit('apply')
+    // Keep earlier undos beneath this group in the existing redo stack.
+    update({edits:[], redo:[...redo, ...edits.toReversed()], redoBatchSize:edits.length})
+  }
+  function runAction(action: DraftAction) {
+    if (action === 'apply' && retry) return void submit('retry')
     if (flush.current !== null || locked) return
-    if (!connected) {
-      if (latest.current.edits.length) void submit('apply')
-      return
-    }
+    if (placing || action === 'undoAll') place(null)
+    if (!connected) return finishAction(action)
     // A click outside the frame may blur a live inline editor. Wait for the
     // matching message, which follows all edits from that frame in FIFO order.
-    flush.current = window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       flush.current = null
-      notify('The page did not respond. Check the preview before applying again.')
+      notify('The page did not respond. Check the preview and try again.')
     }, 3000)
+    flush.current = {timer, action}
     post({type:'flush'})
   }
   function undo() {
     const {edits, redo} = latest.current
-    if (edits.length) update({edits: edits.slice(0, -1), redo: [...redo, edits.at(-1)!]})
+    const size = groupSize(edits)
+    if (edits.length) update({edits: edits.slice(0, -size), redo: [...redo, ...edits.slice(-size).reverse()]})
   }
   function redo() {
-    const {edits, redo} = latest.current
-    if (redo.length) update({edits: [...edits, redo.at(-1)!], redo: redo.slice(0, -1)})
+    const {edits, redo, redoBatchSize = groupSize(redo)} = latest.current
+    if (redo.length) update({
+      edits: [...edits, ...redo.slice(-redoBatchSize).reverse()],
+      redo: redo.slice(0, -redoBatchSize)
+    })
   }
   function visit(edit: Edit) {
     chooseWidth(edit.viewport.width)
@@ -192,7 +219,7 @@ function Editor({session}: {session: Session}) {
     const url = origin + path
     if (url === src) frame.current?.setAttribute('src', url)
     setSrc(url)
-    setTarget(null)
+    setTargets([])
     setConnected(false)
     setBlocked(false)
   }
@@ -253,7 +280,7 @@ function Editor({session}: {session: Session}) {
           }
           break
         case 'contextmenu':
-        case 'selection':
+        case 'selection': {
           if (data.type === 'contextmenu') {
             if (!editing || !frame.current) break
             // Events don't bubble across the preview boundary. Open the menu
@@ -266,7 +293,9 @@ function Editor({session}: {session: Session}) {
               clientY: rect.top + data.y * rect.height / iframe.offsetHeight,
             }))
           }
-          if (data.target?.selector !== target?.selector || data.target?.route !== target?.route) {
+          const next = data.target ? [...(data.others ?? []), data.target] : []
+          if (next.length !== targets.length || next.some((item, i) =>
+            item.selector !== targets[i].selector || item.route !== targets[i].route)) {
             if (data.type === 'selection' && data.target) {
               // Keep the phone keyboard and the new item visible together.
               const justAdded = newlyPlaced.current === data.target.selector
@@ -276,8 +305,9 @@ function Editor({session}: {session: Session}) {
             setScope('instance')
             setDeviceOnly(false)
           }
-          setTarget(data.target)
+          setTargets(next)
           break
+        }
         case 'cancel-place': setPlacing(null); break
         // A blur generated by switching to Preview can arrive after the mode
         // changes. The bridge has already committed that edit.
@@ -288,12 +318,16 @@ function Editor({session}: {session: Session}) {
           }
           if (!locked) add(data.edit)
           break
+        case 'edits':
+          if (!locked) add(...data.edits)
+          break
         case 'typing': setTyping(data.active); break
         case 'flushed':
           if (flush.current !== null) {
-            clearTimeout(flush.current)
+            const {timer, action} = flush.current
+            clearTimeout(timer)
             flush.current = null
-            if (latest.current.edits.length) void submit('apply')
+            finishAction(action)
           }
           break
         case 'undo': undo(); break
@@ -311,6 +345,7 @@ function Editor({session}: {session: Session}) {
       if ((e.target as HTMLElement)?.matches('input,textarea,select,[contenteditable]')) return
       if (e.key === 'Escape') {
         place(null)
+        if (multi) post({type:'deselect'})
         setPanel(null)
       }
       if (placing && e.key === 'Enter' && (e.target === document.body ||
@@ -333,11 +368,12 @@ function Editor({session}: {session: Session}) {
   })
 
   const count = edits.length
+  const hasChanges = count > 0 || typing || fieldDirty
   const cleanUrl = new URL(session.targetUrl).origin + route
   return <section className="studio">
     <header className="toolbar">
       <picture className="brand">
-        <source media="(max-width: 22rem)" srcSet={brandIcon}/>
+        <source media="(max-width: 27rem)" srcSet={brandIcon}/>
         <img src={brandLogo} alt="Lemmie Just Get That"/>
       </picture>
       <nav className="toggle mode" aria-label="Mode">
@@ -347,10 +383,11 @@ function Editor({session}: {session: Session}) {
       <HStack gap={1} hAlign="end" vAlign="center" className="actions">
         <Tool label="Undo" icon={Undo2} click={undo} disabled={!draft.edits.length || locked}/>
         <Tool label="Redo" icon={Redo2} click={redo} disabled={!draft.redo.length || locked}/>
+        <Tool label="Undo all changes" icon={ListRestart} showLabel click={() => runAction('undoAll')} disabled={!hasChanges || locked}/>
         <Tool label="Changes" icon={HistoryIcon} selected={showPanel === 'history'}
           click={() => { setEdit(true); setPanel(showPanel === 'history' ? null : 'history') }} disabled={locked}/>
-        <button className="apply" onClick={apply} aria-live="polite"
-          disabled={(!count && !typing && !fieldDirty) || (locked && !retry) || !online}>
+        <button className="apply" onClick={() => runAction('apply')} aria-live="polite"
+          disabled={!hasChanges || (locked && !retry) || !online}>
           {activity ? <>{state.status === 'queued' ? <CheckCheck size={15}/> : <LoaderCircle className="spin" size={15}/>} {activity}</>
             : <><Sparkles size={15}/> Apply to AI {count > 0 && <b>{count}</b>}</>}
         </button>
@@ -389,14 +426,14 @@ function Editor({session}: {session: Session}) {
         </header>
         <section ref={stage} className="stage">
           <section className="artboard" style={{width: width * scale, height: height * scale}}>
-            <ContextMenu label={target?.tag === 'img' ? 'Image actions' : 'Layer order'} isDisabled={!editing} onOpenChange={setMenuOpen}
+            <ContextMenu label={!multi && target?.tag === 'img' ? 'Image actions' : 'Layer order'} isDisabled={!editing} onOpenChange={setMenuOpen}
               menuWidth="12rem" items={[
                 {label:'Send to front', icon:<BringToFront size={16}/>, onClick:() => commit({kind:'layer',direction:'front'})},
                 {label:'Send to back', icon:<SendToBack size={16}/>, onClick:() => commit({kind:'layer',direction:'back'})},
-                ...(target?.tag === 'img' ? [{label:'Replace image', icon:<ImageUp size={16}/>, onClick:replaceImage}] : []),
+                ...(!multi && target?.tag === 'img' ? [{label:'Replace image', icon:<ImageUp size={16}/>, onClick:replaceImage}] : []),
               ]}>
               <iframe title="Website preview" src={src} ref={frame}
-                onLoad={() => { setConnected(false); setTyping(false); post({type:'ping'}) }}
+                onLoad={() => { setConnected(false); setTyping(false); setTargets([]); post({type:'ping'}) }}
                 style={{width, height, transform:'scale(' + scale + ')', pointerEvents:menuOpen ? 'none' : undefined}}/>
             </ContextMenu>
           </section>
@@ -405,10 +442,12 @@ function Editor({session}: {session: Session}) {
           <small className="hint">{!edit ? 'Interact with your website' :
             placing === 'line' ? 'Shift to snap · Esc to cancel' :
             placing ? 'Enter to center · Esc to cancel' :
+            draft.redoBatchSize ? 'All changes undone · Redo to restore them' :
+            multi ? 'Shift-click to toggle · Drag to move together' :
             target?.tag === 'span' && target.selector.startsWith('#visual-edit-') ? 'Double-click to add a point · Click a dot to curve' :
             target?.tag === 'img' ? 'Drag edges to resize the frame · Drag corners to scale' :
             target?.isTextBox ? 'Bottom corners scale text · Sides adjust width' :
-            free ? 'Drag to position freely' : 'Double-click text to edit · Alt-drag to move freely'}</small>
+            free ? 'Drag to position freely' : 'Double-click text to edit · Shift-click to select more'}</small>
           {editing && <nav className="palette" aria-label="Editing tools">
             <Tool label="Select" icon={MousePointer2} selected={!free && !placing} click={() => { place(null); setFree(false) }}/>
             <Tool label="Free move" icon={Move} selected={free} click={() => { place(null); setFree(true) }}/>
@@ -437,11 +476,9 @@ function Editor({session}: {session: Session}) {
         {panel === 'history' ? <History edits={edits} visit={visit}
           remove={removeEdit}
           discard={() => { if (confirm('Discard all draft changes?')) update({edits:[],redo:[]}) }}/>
-          : target ? <Inspector key={target.route + target.selector} {...{target, commit, scope, setScope, device}}
-            setDevice={value => {
-              setDeviceOnly(value !== 'adaptive')
-              if (value !== 'adaptive' && activeDevice !== value) chooseWidth(devices[value].width)
-            }}
+          : multi ? <MultiInspector key={targets.map(t => t.selector).join('\n')} {...{targets, commit, device, setDevice}}
+            deselect={() => post({type:'deselect'})} remove={() => post({type:'delete'})}/>
+          : target ? <Inspector key={target.route + target.selector} {...{target, commit, scope, setScope, device, setDevice}}
             replaceImage={replaceImage} edits={draft.edits} selectParent={() => post({type:'parent'})}
             reset={() => update({edits: draft.edits.filter(e => e.target.route !== target.route || e.target.selector !== target.selector), redo:[]})}/>
           : <section className="empty"><MousePointerClick size={24}/><p>Select an element on the page to edit it.</p>

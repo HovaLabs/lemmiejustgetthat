@@ -4,6 +4,7 @@ export type Status = 'editing' | 'pending' | 'sending' | 'queued' | 'applying' |
 export interface Draft {
   edits: Edit[]
   redo: Edit[]
+  redoBatchSize?: number // Undo all can be reversed by a single Redo.
 }
 export interface Update {
   status: Status

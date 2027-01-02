@@ -1,6 +1,6 @@
 import type { Change, Edit, FromBridge, InsertContent, Target, ToBridge } from '../protocol'
 import { isDeleteShortcut } from '../shortcuts'
-import { beginGesture, offset } from './gesture'
+import { beginGesture, moveOffset } from './gesture'
 import { insertEdit, insertLine, isLine, placement } from './insert'
 import { addPoint, snapEnd, type Point } from './line'
 import { overlay } from './overlay'
@@ -18,12 +18,13 @@ function connect(origin: string) {
   let state: Extract<ToBridge, { type: 'sync' }> = {
     type: 'sync', edits: [], editing: false, free: false, scope: 'instance', device: 'adaptive'
   }
-  let selected: Editable | null = null
+  let selection: Editable[] = []
   let hovered: Editable | null = null
   let placing: InsertContent | null = null
   let drawing: { id: number; start: Point } | undefined
   let pendingInsert: Target | null = null
-  let gesture: ReturnType<typeof beginGesture> | undefined
+  let gestures: ReturnType<typeof beginGesture>[] = []
+  let clickOnly: Editable | null = null
   let inline: { editor: HTMLElement; finish: (cancel: boolean) => void } | undefined
   let page = route()
   let missingTimer: number | undefined
@@ -36,33 +37,37 @@ function connect(origin: string) {
   function report() {
     clearTimeout(selectionTimer)
     if (inline) return
-    post({ type: 'selection', target: selected?.isConnected ? inspect(selected) : null })
+    selection = selection.filter(node => node.isConnected && !draft.isDeleted(node))
+    const selected = selection.at(-1)
+    post({ type: 'selection', target: selected ? inspect(selected) : null, others: selection.slice(0, -1).map(inspect) })
   }
   function choose(node: Element | null) {
-    selected = node instanceof HTMLElement || node instanceof SVGElement ? node : null
+    selection = node instanceof HTMLElement || node instanceof SVGElement ? [node] : []
     report()
     draw()
   }
   function commit(target: Target, change: Change) {
-    post({
-      type: 'edit',
-      edit: {
-        id: crypto.randomUUID(), viewport: { width: innerWidth, height: innerHeight },
-        scope: state.scope, device: state.device, target, change,
-      }
-    })
+    commitMany([{target, operation: change}])
+  }
+  function commitMany(changes: {target: Target; operation: Change}[]) {
+    const edits = changes.map(({target, operation: change}) => ({
+      id: crypto.randomUUID(), viewport: { width: innerWidth, height: innerHeight },
+      scope: state.scope, device: state.device, target, change,
+    }))
+    if (edits.length === 1) post({ type: 'edit', edit: edits[0] })
+    else if (edits.length) post({ type: 'edits', edits })
   }
 
   function draw() {
     if (!state.editing) return
-    ui.draw(selected, hovered)
+    ui.draw(selection, hovered)
   }
 
   function deleteSelection() {
-    if (!state.editing || inline || placing || gesture) return
+    if (!state.editing || inline || placing || gestures.length) return
     checkPage()
-    if (!selected || selected === document.body || !document.body.contains(selected)) return
-    commit(inspect(selected), {kind: 'delete'})
+    const nodes = selection.filter(node => node !== document.body && document.body.contains(node))
+    commitMany(nodes.map(node => ({target: inspect(node), operation: {kind: 'delete'}})))
     hovered = null
     choose(null)
   }
@@ -93,7 +98,7 @@ function connect(origin: string) {
   }
 
   function sync(force = false) {
-    if (inline || gesture) return
+    if (inline || gestures.length) return
     const result = draft.update(state.edits, force, state.editing)
     if (result) {
       observer.takeRecords()
@@ -116,8 +121,7 @@ function connect(origin: string) {
           choose(node)
           if (node instanceof HTMLParagraphElement) editCopy(node)
         }
-      } else if (selected) {
-        if (!selected.isConnected || draft.isDeleted(selected)) selected = null
+      } else if (selection.length) {
         report()
       }
       if (hovered && draft.isDeleted(hovered)) hovered = null
@@ -179,7 +183,8 @@ function connect(origin: string) {
       node.scrollIntoView({ block: 'center', inline: 'nearest' })
       choose(node)
     } else if (message.type === 'parent') {
-      if (selected?.parentElement && selected.parentElement !== document.body) choose(selected.parentElement)
+      const parent = selection.at(-1)?.parentElement
+      if (parent && parent !== document.body) choose(parent)
     } else if (message.type === 'deselect') {
       choose(null)
     } else if (message.type === 'delete') {
@@ -222,14 +227,19 @@ function connect(origin: string) {
   }
 
   function endGesture(cancel: boolean) {
-    if (!gesture) return
-    const result = gesture.finish()
-    gesture = undefined
-    if (!cancel && result) commit(result.target, result.operation)
+    if (!gestures.length) return
+    const changes = gestures.flatMap(gesture => gesture.finish() ?? [])
+    gestures = []
+    if (!cancel && changes.length) commitMany(changes)
+    else if (!cancel && clickOnly) {
+      selection = [clickOnly]
+      state = { ...state, scope: 'instance', device: 'adaptive' }
+    }
+    clickOnly = null
     sync()
     // Opening the inspector resizes the frame. Wait for a second click before
     // moving the page under the pointer or starting an inline edit.
-    if (!cancel) selectionTimer = window.setTimeout(report, result ? 0 : 280)
+    if (!cancel) selectionTimer = window.setTimeout(report, changes.length ? 0 : 280)
   }
 
   function insideEditor(event: Event) {
@@ -249,11 +259,13 @@ function connect(origin: string) {
   function openMenu(node: Editable, x: number, y: number) {
     clearTimeout(selectionTimer)
     endGesture(true)
-    if (node !== selected) state = { ...state, scope: 'instance', device: 'adaptive' }
-    selected = node
+    if (!selection.some(item => item === node || (selection.length > 1 && item.contains(node)))) {
+      state = { ...state, scope: 'instance', device: 'adaptive' }
+      selection = [node]
+    }
     hovered = null
     draw()
-    post({ type: 'contextmenu', target: inspect(node), x, y })
+    post({ type: 'contextmenu', target: inspect(selection.at(-1)!), others: selection.slice(0, -1).map(inspect), x, y })
   }
 
   window.addEventListener('contextmenu', event => {
@@ -264,7 +276,7 @@ function connect(origin: string) {
       cancelPlacement()
       return
     }
-    const node = event.target === ui.host ? selected : editable(event)
+    const node = event.target === ui.host ? selection.at(-1) : editable(event)
     if (!node) return
     block(event)
     inline?.finish(false)
@@ -287,20 +299,36 @@ function connect(origin: string) {
     const fromOverlay = event.target === ui.host
     const handle = fromOverlay && (event.composedPath()[0] as HTMLElement).dataset.handle
     if (fromOverlay && !handle) return
-    const node = fromOverlay ? selected : editable(event)
+    const node = fromOverlay ? selection.at(-1) : editable(event)
     block(event)
     // Suppressing the site's pointer event also cancels the browser's normal
     // focus transfer from the inspector. Keep canvas shortcuts on this frame.
     if (node && !document.hasFocus()) window.focus()
     clearTimeout(selectionTimer)
-    if (node && isLine(node)) {
+    if (!fromOverlay && event.shiftKey) {
+      if (!node) return
+      // Keep the most recently picked element when two targets are nested.
+      // Moving both would translate the child twice.
+      selection = selection.includes(node)
+        ? selection.filter(item => item !== node)
+        : [...selection.filter(item => !item.contains(node) && !node.contains(item)), node]
+      state = { ...state, device: 'adaptive', scope: 'instance' }
+      hovered = null
+      report()
+      draw()
+      return
+    }
+    // A drag from any member moves the group. A click selects just that item.
+    clickOnly = !fromOverlay && node && selection.length > 1 && event.pointerType !== 'touch' &&
+      selection.some(item => item.contains(node)) ? node : null
+    if (node && isLine(node) && !clickOnly && selection.length <= 1) {
       const index = (event.composedPath()[0] as HTMLElement).dataset.point
       ui.focusPoint(index === undefined ? -1 : Number(index))
       if (fromOverlay) draw()
     }
-    if (!fromOverlay) {
-      if (selected !== node) state = { ...state, device: 'adaptive', scope: 'instance' }
-      selected = node
+    if (!fromOverlay && !clickOnly) {
+      if (selection.length !== 1 || selection[0] !== node) state = { ...state, device: 'adaptive', scope: 'instance' }
+      selection = node ? [node] : []
       draw()
     }
     // On a touchscreen, allow ordinary page scrolling. Drag via the selection label.
@@ -308,7 +336,7 @@ function connect(origin: string) {
       report()
       return
     }
-    gesture = beginGesture(node, inspect(node), handle || 'move', event, ui.guide)
+    gestures = selection.map(item => beginGesture(item, inspect(item), handle || 'move', event, ui.guide))
     const capture = handle ? event.composedPath()[0] as HTMLElement : node
     capture.setPointerCapture(event.pointerId)
   }, true)
@@ -321,8 +349,8 @@ function connect(origin: string) {
         if (drawing?.id === event.pointerId) ui.stroke(drawing.start, snapEnd(drawing.start, event, event.shiftKey))
       } else ui.ghost(placement(placing, event.clientX, event.clientY).box)
       return
-    } else if (gesture) {
-      gesture.move(event, state.free)
+    } else if (gestures.length) {
+      for (const gesture of gestures) gesture.move(event, state.free || gestures.length > 1)
       block(event)
     } else if (event.target !== ui.host) {
       hovered = editable(event)
@@ -347,7 +375,7 @@ function connect(origin: string) {
         finishPlacement(insertLine(placing, start, end))
         return
       }
-      if (gesture?.id !== event.pointerId) return
+      if (gestures[0]?.id !== event.pointerId) return
       block(event)
       endGesture(type === 'pointercancel')
     }, true)
@@ -360,7 +388,8 @@ function connect(origin: string) {
     window.addEventListener(type, event => {
       if (!state.editing || event.target === ui.host || insideEditor(event)) return
       block(event)
-      if (type === 'dblclick' && selected && event instanceof MouseEvent) {
+      const selected = selection.length === 1 && selection[0]
+      if (type === 'dblclick' && selected && event instanceof MouseEvent && !event.shiftKey) {
         report()
         if (isLine(selected)) {
           const split = addPoint(selected, event)
@@ -389,6 +418,7 @@ function connect(origin: string) {
       }
       return
     }
+    const selected = selection.at(-1)
     if (selected && isDeleteShortcut(event)) {
       block(event)
       deleteSelection()
@@ -405,30 +435,35 @@ function connect(origin: string) {
       post({ type: event.shiftKey ? 'redo' : 'undo' })
     } else if (selected && event.key === 'Enter') {
       block(event)
-      editCopy(selected)
+      if (selection.length === 1) editCopy(selected)
     } else if (selected && event.key.startsWith('Arrow')) {
       block(event)
       const amount = event.shiftKey ? 10 : 1
       const dx = event.key === 'ArrowLeft' ? -amount : event.key === 'ArrowRight' ? amount : 0
       const dy = event.key === 'ArrowUp' ? -amount : event.key === 'ArrowDown' ? amount : 0
-      const target = inspect(selected)
-      commit(target, { kind: 'style', styles: offset(target, dx, dy) })
+      commitMany(selection.map(node => {
+        const target = inspect(node)
+        return {target, operation: { kind: 'style', styles: moveOffset(node, target, dx, dy) }}
+      }))
     }
   }, true)
 
   window.addEventListener('scroll', draw, true)
   window.addEventListener('resize', () => {
     sync()
-    if (selected) report()
+    if (selection.length) report()
   })
   window.addEventListener('load', draw, true)
   window.addEventListener('popstate', checkPage)
   window.addEventListener('hashchange', checkPage)
   window.setInterval(() => {
     checkPage()
-    if (selected && !selected.isConnected) choose(null)
+    if (selection.some(node => !node.isConnected)) {
+      report()
+      draw()
+    }
     if (domChanged && state.edits.length && draft.isStale()) sync(true)
-    if (selected || hovered || state.edits.length) draw()
+    if (selection.length || hovered || state.edits.length) draw()
   }, 250)
   post({ type: 'ready', route: page })
 }

@@ -189,7 +189,10 @@ test('line paths require a matching insertion and finite anchors and handles in 
     assert.equal((await api('/api/draft', {edits:[line, invalid]})).status, 400)
   }
   assert.equal((await api('/api/draft', {edits:[path], redo:[line]})).status, 400)
-  const undone = {edits:[], redo:[path, line]}
+  const undone = {edits:[], redo:[path, line], redoBatchSize:2}
+  for (const redoBatchSize of [0, 1.5, 3, '2']) {
+    assert.equal((await api('/api/draft', {...undone, redoBatchSize})).status, 400)
+  }
   assert.equal((await api('/api/draft', undone)).status, 200)
   assert.deepEqual((await (await api('/api/session')).json()).draft, undone)
   const saved = {edits:[line, path], redo:[]}

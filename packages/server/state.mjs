@@ -67,13 +67,16 @@ function validPoint(point) {
   return Number.isFinite(point?.x) && Number.isFinite(point?.y)
 }
 
-export function draft({edits, redo = []}) {
+export function draft({edits, redo = [], redoBatchSize}) {
   if (!Array.isArray(edits) || !Array.isArray(redo)) problem('Expected a list of edits')
+  if (redoBatchSize !== undefined && (edits.length || !Number.isSafeInteger(redoBatchSize) ||
+      redoBatchSize < 1 || redoBatchSize > redo.length)) problem('Invalid redo batch size')
   // The last redo entry is replayed first, possibly restoring the line itself.
   const lines = new Map()
   for (const edit of [...edits, ...redo.toReversed()]) {
     const {target, change, viewport, scope, device} = edit || {}
     if (typeof edit?.id !== 'string' || !target?.selector || typeof target.selector !== 'string' ||
+      (edit.group !== undefined && (typeof edit.group !== 'string' || !edit.group)) ||
       typeof target.route !== 'string' || !target.route.startsWith('/') ||
       !(viewport?.width > 0 && viewport?.height > 0) ||
       !['instance', 'page', 'all'].includes(scope) ||
@@ -114,7 +117,7 @@ export function draft({edits, redo = []}) {
       default: problem('Unknown edit type')
     }
   }
-  return {edits, redo}
+  return {edits, redo, redoBatchSize}
 }
 
 // Keep replayable data URLs in the private draft. The immutable agent copy

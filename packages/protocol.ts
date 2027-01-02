@@ -18,6 +18,7 @@ export interface Target {
 }
 export interface Edit {
   id: string
+  group?: string // Per-target edits made together share one undo step.
   target: Target
   viewport: { width: number; height: number }
   scope: Scope
@@ -67,9 +68,10 @@ export type ToBridge =
 export type FromBridge =
   | { type: 'cancel-place' }
   | { type: 'ready'; route: string }
-  | { type: 'contextmenu'; target: Target; x: number; y: number }
-  | { type: 'selection'; target: Target | null }
+  | { type: 'contextmenu'; target: Target; others?: Target[]; x: number; y: number }
+  | { type: 'selection'; target: Target | null; others?: Target[] }
   | { type: 'edit'; edit: Edit }
+  | { type: 'edits'; edits: Edit[] }
   | { type: 'undo' | 'redo' | 'flushed' }
   | { type: 'typing'; active: boolean }
   | { type: 'warning'; message: string }

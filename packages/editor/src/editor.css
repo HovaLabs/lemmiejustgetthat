@@ -264,6 +264,10 @@ details[open] summary::after {transform:rotate(45deg)}
   .spin {animation:none}
   .studio :is(button,input,textarea,select,label) {transition:none}
 }
+@media(max-width:72rem) {
+  .actions .tool b {display:none}
+  .actions .tool:has(b) {padding:0}
+}
 @media(max-width:70rem) {
   .save {display:none}
 }
@@ -300,6 +304,8 @@ details[open] summary::after {transform:rotate(45deg)}
 }
 @media(max-width:24rem) {
   .apply svg,.address b {display:none}
+  .actions .tool {min-width:2rem}
+  .apply {padding-inline:var(--spacing-2)}
   .studio {--edge:var(--spacing-2)}
 }
 @media(max-height:34rem) {

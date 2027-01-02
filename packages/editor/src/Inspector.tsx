@@ -113,6 +113,46 @@ function ImageControl({target, commit, replaceImage}: Pick<Properties, 'target' 
   </Group>
 }
 
+function ScreenSizes({device, setDevice}: Pick<Properties, 'device' | 'setDevice'>) {
+  return <Select label="Screen sizes" value={device} onChange={setDevice}
+    values={{adaptive:'Adapt automatically', mobile:'Mobile only', tablet:'Tablet only', desktop:'Desktop only'}} />
+}
+
+function Opacity({value, commit}: {value: string | null, commit: Commit}) {
+  return <Field label="Opacity (%)" type="number" min={0} max={100}
+    value={value === null ? '' : rounded(+value * 100)} placeholder={value === null ? 'Mixed' : undefined}
+    save={v => commit({kind:'style', styles:{opacity: String(+v / 100)}})}/>
+}
+
+export function MultiInspector({targets, commit, device, setDevice, deselect, remove}:
+  Pick<Properties, 'commit' | 'device' | 'setDevice'> & {
+    targets: Target[], deselect: () => void, remove: () => void
+  }) {
+  const shared = (property: string) => {
+    const value = targets[0].styles[property]
+    return targets.every(target => target.styles[property] === value) ? value : null
+  }
+  return <>
+    <section className="selection">
+      <HStack hAlign="between" vAlign="center" gap={1}>
+        <strong>{targets.length} selected</strong>
+        <Button label="Clear selection" size="sm" variant="ghost" onClick={deselect}/>
+      </HStack>
+      <p className="line-help">Shift-click to add or remove items. Drag any selected item to move them together.</p>
+      <ScreenSizes device={device} setDevice={setDevice}/>
+    </section>
+    <Group label="Appearance">
+      <Opacity value={shared('opacity')} commit={commit}/>
+      {targets.every(target => target.isTextBox) && <Field label="Font size" type="number" min={1}
+        placeholder="Mixed" value={rounded(parseFloat(shared('font-size') ?? ''))}
+        save={v => commit({kind:'style', styles:{'font-size': v + 'px'}})}/>}
+    </Group>
+    <section className="reset">
+      <Button label="Delete selection" icon={<Trash2 size={14}/>} onClick={remove} size="sm"/>
+    </section>
+  </>
+}
+
 export function Inspector({target, edits, commit, reset, selectParent, replaceImage, scope, setScope, device, setDevice}: Properties) {
   const s = target.styles
   const image = target.tag === 'img'
@@ -133,8 +173,7 @@ export function Inspector({target, edits, commit, reset, selectParent, replaceIm
   const insertion = edits.find(edit => matches(edit.target, target) && edit.change.kind === 'insert')?.change
   const added = insertion?.kind === 'insert'
   const line = added && insertion.content.kind === 'line'
-  const opacity = <Field label="Opacity (%)" type="number" min={0} max={100} value={rounded(+s.opacity * 100)}
-    save={v => style({opacity: String(+v / 100)})}/>
+  const opacity = <Opacity value={s.opacity} commit={commit}/>
   return <>
     <section className="selection">
       <HStack hAlign="between" vAlign="center" gap={1}>
@@ -146,8 +185,7 @@ export function Inspector({target, edits, commit, reset, selectParent, replaceIm
       <Select label="Apply changes to" value={scope} onChange={setScope}
         values={{instance:'This instance', page:'This page', all:'All instances'}}/>
       {scope !== 'instance' && <p className="notice">Preview shows this instance. AI will update matching instances {scope === 'all' ? 'across the app' : 'on this page'}.</p>}
-      <Select label="Screen sizes" value={device} onChange={setDevice}
-        values={{adaptive:'Adapt automatically', mobile:'Mobile only', tablet:'Tablet only', desktop:'Desktop only'}} />
+      <ScreenSizes device={device} setDevice={setDevice}/>
       <Note save={text => commit({kind:'note', text})}/>
     </section>
     {image && <ImageControl {...{target, commit, replaceImage}}/>}

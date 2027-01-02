@@ -8,7 +8,13 @@ import type { overlay } from './overlay'
 
 type Guide = ReturnType<typeof overlay>['guide']
 
-export function offset(target: Target, dx: number, dy: number) {
+export function moveOffset(node: Editable, target: Target, dx: number, dy: number) {
+  // Non-replaced inline text ignores CSS translate.
+  return target.isTextBox && target.styles.display === 'inline'
+    ? inlineOffset(node, dx, dy) : offset(target, dx, dy)
+}
+
+function offset(target: Target, dx: number, dy: number) {
   const [x = '0px', y = '0px'] = target.styles.translate === 'none' ? [] : target.styles.translate.split(' ')
   const add = (value: string, pixels: number) => {
     if (!pixels) return value
@@ -161,7 +167,7 @@ export function beginGesture(node: Editable, target: Target, handle: string, sta
         return
       }
       const outward = handle.includes('w') ? -dx : dx
-      const patch = move ? offset(target, dx, dy)
+      const patch = move ? moveOffset(node, target, dx, dy)
         : line ? adjustLine(target, line, handle === 'start', dx, dy, event.shiftKey)
         : scaling ? scaleText(target, outward, dy, scaling)
         : reflow ? resizeTextBox(target, Math.max(8, target.box.width + outward))
